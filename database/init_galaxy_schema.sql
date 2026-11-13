@@ -1,0 +1,77 @@
+-- =============================================================================
+-- Skrip DDL: Inisialisasi Galaxy Schema (Fact Constellation)
+-- Basis Data: PostgreSQL (db_ksu_sidi_mart_dw)
+-- Metodologi: Nine Step Kimball Methodology
+-- =============================================================================
+
+-- 1. Dimensi Terkonformasi: Dim_Waktu
+CREATE TABLE IF NOT EXISTS "Dim_Waktu" (
+    "IDWaktu" SERIAL PRIMARY KEY,
+    "Tanggal" DATE NOT NULL UNIQUE,
+    "Hari" INT NOT NULL CHECK ("Hari" BETWEEN 1 AND 31),
+    "Bulan" INT NOT NULL CHECK ("Bulan" BETWEEN 1 AND 12),
+    "NamaBulan" VARCHAR(20) NOT NULL,
+    "Kuartal" INT NOT NULL CHECK ("Kuartal" BETWEEN 1 AND 4),
+    "Tahun" INT NOT NULL
+);
+
+-- 2. Dimensi Terkonformasi: Dim_Produk (SCD Tipe 2 & Flag Master Data)
+CREATE TABLE IF NOT EXISTS "Dim_Produk" (
+    "IDProduk" SERIAL PRIMARY KEY,
+    "KodeProduk" VARCHAR(50) NOT NULL,
+    "NamaProduk" VARCHAR(255),
+    "Kategori" VARCHAR(100),
+    "Satuan" VARCHAR(50),
+    "ValidDari" DATE NOT NULL DEFAULT CURRENT_DATE,
+    "ValidHingga" DATE,
+    "Aktif" BOOLEAN NOT NULL DEFAULT TRUE,
+    "StatusDihapus" BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- 3. Dimensi Referensi: Dim_Transaksi_Stok (7 Kode Transaksi POS)
+CREATE TABLE IF NOT EXISTS "Dim_Transaksi_Stok" (
+    "IDJenisTransaksi" SERIAL PRIMARY KEY,
+    "KodeTransaksi" VARCHAR(10) NOT NULL UNIQUE,
+    "JenisPergerakan" VARCHAR(20) NOT NULL CHECK ("JenisPergerakan" IN ('Buka', 'Masuk', 'Keluar', 'Rekonsiliasi')),
+    "Deskripsi" TEXT
+);
+
+-- Inisialisasi data awal 7 kode transaksi sesuai aturan bisnis POS KSU SIDI Mart
+INSERT INTO "Dim_Transaksi_Stok" ("KodeTransaksi", "JenisPergerakan", "Deskripsi")
+VALUES
+    ('OPN', 'Buka', 'Stok pembuka awal periode (Opening Stock)'),
+    ('SALDO', 'Rekonsiliasi', 'Baris saldo khusus acuan rekonsiliasi data, bukan mutasi masuk/keluar'),
+    ('SALE', 'Keluar', 'Transaksi penjualan ritel kasir (mengurangi stok fisik)'),
+    ('TRF+', 'Masuk', 'Transfer stok masuk ke gudang/toko'),
+    ('TRF-', 'Keluar', 'Transfer stok keluar ke gudang lain'),
+    ('ADJ+', 'Masuk', 'Penyesuaian stok positif manual hasil stock opname'),
+    ('ADJ-', 'Keluar', 'Penyesuaian stok negatif manual (kehilangan/kerusakan)')
+ON CONFLICT ("KodeTransaksi") DO NOTHING;
+
+-- 4. Tabel Fakta Komersial: Fact_Penjualan
+CREATE TABLE IF NOT EXISTS "Fact_Penjualan" (
+    "IDPenjualan" BIGSERIAL PRIMARY KEY,
+    "IDWaktu" INT NOT NULL REFERENCES "Dim_Waktu"("IDWaktu"),
+    "IDProduk" INT NOT NULL REFERENCES "Dim_Produk"("IDProduk"),
+    "NoReferensi" VARCHAR(100) NOT NULL,
+    "JumlahTerjual" INT NOT NULL CHECK ("JumlahTerjual" >= 0 OR "Void" = TRUE),
+    "HargaJualSatuan" NUMERIC(15, 2) NOT NULL DEFAULT 0,
+    "HargaBeliSatuan" NUMERIC(15, 2) NOT NULL DEFAULT 0,
+    "TotalHargaJual" NUMERIC(15, 2) NOT NULL DEFAULT 0,
+    "LabaKotor" NUMERIC(15, 2) NOT NULL DEFAULT 0,
+    "SaldoAkhir" INT NOT NULL,
+    "Void" BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- 5. Tabel Fakta Mutasi Persediaan Fisik: Fact_Stok
+CREATE TABLE IF NOT EXISTS "Fact_Stok" (
+    "IDStok" BIGSERIAL PRIMARY KEY,
+    "IDWaktu" INT NOT NULL REFERENCES "Dim_Waktu"("IDWaktu"),
+    "IDProduk" INT NOT NULL REFERENCES "Dim_Produk"("IDProduk"),
+    "IDJenisTransaksi" INT NOT NULL REFERENCES "Dim_Transaksi_Stok"("IDJenisTransaksi"),
+    "NoReferensi" VARCHAR(100) NOT NULL,
+    "Jumlah" INT NOT NULL,
+    "HargaModalSatuan" NUMERIC(15, 2) NOT NULL DEFAULT 0,
+    "QtyBerjalan" INT NOT NULL,
+    "Void" BOOLEAN NOT NULL DEFAULT FALSE
+);
