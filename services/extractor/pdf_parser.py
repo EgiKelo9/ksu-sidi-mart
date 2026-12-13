@@ -1,12 +1,20 @@
+import os
 import re
 import hashlib
 import logging
-import pdfplumber
-import pandas as pd
-from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from typing import Dict, Any, List, Optional
-from services.extractor.schema_validator import validate_schema
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+import pdfplumber
+
+from services.extractor.schema_validator import (
+    validate_pdf_header_text,
+    validate_pdf_magic_bytes,
+    validate_schema,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,17 +51,17 @@ SKIP_RE = [
 @dataclass
 class ItemInfo:
     id_barcode: str
-    item_name:  str = ""
-    category:   str = ""
-    unit:       str = ""
-    deleted:    bool = False
+    item_name: str = ""
+    category: str = ""
+    unit: str = ""
+    deleted: bool = False
 
 
 def calculate_sha256(file_path: str) -> str:
     """Menghitung nilai hash SHA-256 dari berkas biner PDF untuk deduplikasi."""
     sha256 = hashlib.sha256()
     with open(file_path, "rb") as f:
-        while chunk := f.read(8192):
+        while chunk := f.read(65536):
             sha256.update(chunk)
     return sha256.hexdigest()
 
@@ -65,9 +73,8 @@ def parse_num_str(s: str) -> Optional[float]:
         return None
     if "," in s:
         s = s.replace(".", "").replace(",", ".")
-    else:
-        if s.count(".") > 0:
-            s = s.replace(".", "")
+    elif "." in s:
+        s = s.replace(".", "")
     try:
         return float(s)
     except ValueError:
@@ -87,7 +94,7 @@ def get_col_words(line_words: list, col: str) -> list:
 
 
 def group_words_by_line(words: list) -> list:
-    """Mengelompokkan kata-kata pada satu halaman PDF berdasarkan koordinat y (top) dengan toleransi Y_TOL, diurutkan dari atas ke bawah dan kiri ke kanan."""
+    """Mengelompokkan kata pada satu halaman PDF berdasarkan koordinat y dengan toleransi Y_TOL."""
     if not words:
         return []
 
@@ -100,12 +107,12 @@ def group_words_by_line(words: list) -> list:
         if abs(w["top"] - current_top) <= Y_TOL:
             current_line.append(w)
         else:
-            lines.append(sorted(current_line, key=lambda w: w["x0"]))
+            lines.append(sorted(current_line, key=lambda item: item["x0"]))
             current_line = [w]
             current_top = w["top"]
 
     if current_line:
-        lines.append(sorted(current_line, key=lambda w: w["x0"]))
+        lines.append(sorted(current_line, key=lambda item: item["x0"]))
 
     return lines
 
@@ -124,7 +131,7 @@ def extract_col_number(line_words: list, col_name: str) -> Optional[float]:
 
 
 def parse_item_header(line_words: list) -> Optional[ItemInfo]:
-    """Mencoba mem-parsing baris sebagai header item produk yang diawali barcode 10-15 digit."""
+    """Mem-parsing baris header item produk yang diawali barcode 10-15 digit."""
     if not line_words:
         return None
 
@@ -135,7 +142,6 @@ def parse_item_header(line_words: list) -> Optional[ItemInfo]:
     barcode = first_word
     rest_text = " ".join(w["text"] for w in line_words[1:]).strip()
     if not rest_text:
-        logger.debug(f"Barcode tanpa detail diabaikan: {barcode}")
         return None
 
     dm = RE_ITEM_DETAIL.match(rest_text)
@@ -146,7 +152,6 @@ def parse_item_header(line_words: list) -> Optional[ItemInfo]:
         is_del = not name and not cat and not unit
         return ItemInfo(id_barcode=barcode, item_name=name, category=cat, unit=unit, deleted=is_del)
 
-    logger.debug(f"Header item tidak terparse penuh: barcode={barcode}, rest='{rest_text}'")
     return ItemInfo(
         id_barcode=barcode,
         item_name=rest_text,
@@ -201,76 +206,144 @@ def build_transaction_record(tx_data: Dict[str, Any], item: ItemInfo) -> Dict[st
     }
 
 
-def process_line(line_words: list, current_item: Optional[ItemInfo], rows: List[Dict[str, Any]]) -> Optional[ItemInfo]:
-    """Memproses satu baris kata sebagai baris skip, transaksi, atau header item."""
-    line_text = " ".join(w["text"] for w in line_words).strip()
-    if not line_text or is_skip_line(line_text):
-        return current_item
+def _extract_page_range_events(args: Tuple[str, int, int]) -> List[Tuple[str, Any]]:
+    """
+    Worker top-level (picklable di Windows spawn) untuk mengekstrak event berurutan
+    ('item', ItemInfo) / ('tx', tx_dict) dari rentang halaman [start_idx, end_idx).
+    """
+    pdf_path, start_idx, end_idx = args
+    events: List[Tuple[str, Any]] = []
 
-    # Prioritaskan parsing transaksi sebelum header item karena polanya lebih spesifik.
-    tx_data = parse_transaction_row(line_words)
-    if tx_data and current_item:
-        rows.append(build_transaction_record(tx_data, current_item))
-        return current_item
+    with pdfplumber.open(pdf_path) as pdf:
+        for page_idx in range(start_idx, end_idx):
+            words = pdf.pages[page_idx].extract_words(x_tolerance=3, y_tolerance=3)
+            if not words:
+                continue
+            for line_words in group_words_by_line(words):
+                line_text = " ".join(w["text"] for w in line_words).strip()
+                if not line_text or is_skip_line(line_text):
+                    continue
+                tx_data = parse_transaction_row(line_words)
+                if tx_data is not None:
+                    events.append(("tx", tx_data))
+                    continue
+                item = parse_item_header(line_words)
+                if item is not None:
+                    events.append(("item", item))
 
-    item = parse_item_header(line_words)
-    if item:
-        logger.debug(f"Item: {item.id_barcode} | {item.item_name} | {item.category} | {item.unit}")
-        return item
-
-    logger.debug(f"Baris tidak dikenali: {repr(line_text[:80])}")
-    return current_item
+    return events
 
 
-def extract_rows_from_pdf(path: Path) -> List[Dict[str, Any]]:
-    """Membaca seluruh halaman PDF dan mengekstrak baris transaksi yang valid."""
+def _stitch_events(event_chunks: List[List[Tuple[str, Any]]]) -> List[Dict[str, Any]]:
+    """Menggabungkan event lintas halaman secara kronologis sambil mempertahankan current_item."""
     rows: List[Dict[str, Any]] = []
     current_item: Optional[ItemInfo] = None
 
-    logger.info(f"Membuka PDF: {path}")
-    with pdfplumber.open(path) as pdf:
-        total_pages = len(pdf.pages)
-        logger.info(f"Total halaman: {total_pages}")
+    for events in event_chunks:
+        for kind, payload in events:
+            if kind == "item":
+                current_item = payload
+            elif kind == "tx" and current_item is not None:
+                rows.append(build_transaction_record(payload, current_item))
 
-        for page_num, page in enumerate(pdf.pages, start=1):
-            if page_num == 1 or page_num % 100 == 0:
-                logger.info(f"Memproses halaman {page_num}/{total_pages} ...")
-
-            words = page.extract_words(x_tolerance=3, y_tolerance=3)
-            if not words:
-                continue
-
-            for line_words in group_words_by_line(words):
-                current_item = process_line(line_words, current_item, rows)
-
-    logger.info(f"Total baris transaksi diekstrak: {len(rows)}")
     return rows
 
 
-def extract_pdf_tables(pdf_path: str) -> Dict[str, Any]:
-    """Mengekstrak data transaksi dari berkas PDF POS SIDI MART menggunakan word-bounding-box."""
-    path = Path(pdf_path)
-    if not path.exists():
-        raise FileNotFoundError(f"File PDF tidak ditemukan: {pdf_path}")
+def extract_pdf_tables(
+    pdf_path: str,
+    max_pages: Optional[int] = None,
+    use_multiprocessing: bool = True,
+) -> Dict[str, Any]:
+    """
+    Mengekstrak data transaksi dari berkas PDF POS KSU SIDI Mart:
+    1. Validasi ekstensi & magic bytes PDF (BBT-08)
+    2. Validasi teks header 7 kolom wajib pada halaman awal (KF-01, BBT-05)
+    3. Ekstraksi bounding-box (bounded untuk preview, multiprocessing untuk commit penuh)
+    """
+    is_pdf, magic_err = validate_pdf_magic_bytes(pdf_path)
+    if not is_pdf:
+        return {
+            "success": False,
+            "error": magic_err,
+            "file_hash": "",
+            "data": [],
+        }
 
+    path = Path(pdf_path)
     file_hash = calculate_sha256(str(path))
-    rows = extract_rows_from_pdf(path)
+
+    try:
+        with pdfplumber.open(path) as pdf:
+            total_pages = len(pdf.pages)
+            if total_pages == 0:
+                return {
+                    "success": False,
+                    "error": "Dokumen PDF kosong (0 halaman).",
+                    "file_hash": file_hash,
+                    "data": [],
+                }
+
+            header_text_parts = []
+            for idx in range(min(3, total_pages)):
+                txt = pdf.pages[idx].extract_text() or ""
+                header_text_parts.append(txt)
+
+            header_valid, missing_cols = validate_pdf_header_text("\n".join(header_text_parts))
+            if not header_valid:
+                return {
+                    "success": False,
+                    "missing_columns": missing_cols,
+                    "error": f"Format kolom tidak sesuai. Kolom wajib tidak ditemukan: {', '.join(missing_cols)}",
+                    "file_hash": file_hash,
+                    "data": [],
+                }
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": f"Gagal membuka atau membaca struktur PDF: {exc}",
+            "file_hash": file_hash,
+            "data": [],
+        }
+
+    pages_to_read = min(total_pages, max_pages) if max_pages is not None else total_pages
+    is_sampled = max_pages is not None and total_pages > max_pages
+
+    if use_multiprocessing and max_pages is None and pages_to_read > 40:
+        max_workers = min(os.cpu_count() or 2, 4)
+        chunk_size = max(100, (pages_to_read + max_workers * 4 - 1) // (max_workers * 4))
+        ranges = [
+            (str(path), start, min(start + chunk_size, pages_to_read))
+            for start in range(0, pages_to_read, chunk_size)
+        ]
+        try:
+            with ProcessPoolExecutor(max_workers=max_workers) as executor:
+                event_chunks = list(executor.map(_extract_page_range_events, ranges))
+        except Exception as exc:
+            logger.warning(f"Multiprocessing gagal ({exc}), fallback ke mode single-process.")
+            event_chunks = [_extract_page_range_events((str(path), 0, pages_to_read))]
+    else:
+        event_chunks = [_extract_page_range_events((str(path), 0, pages_to_read))]
+
+    rows = _stitch_events(event_chunks)
 
     if not rows:
         return {
             "success": False,
             "error": "Tidak ditemukan baris transaksi yang valid pada dokumen PDF.",
             "file_hash": file_hash,
+            "total_pages": total_pages,
+            "sampled_pages": pages_to_read,
+            "is_sampled": is_sampled,
             "data": [],
         }
 
     df = pd.DataFrame(rows)
-    is_valid, missing_cols = validate_schema(list(df.columns))
-
+    is_valid, missing_df_cols = validate_schema(list(df.columns))
     if not is_valid:
         return {
             "success": False,
-            "error": f"Format kolom tidak valid. Kolom hilang: {', '.join(missing_cols)}",
+            "missing_columns": missing_df_cols,
+            "error": f"Format kolom tidak valid. Kolom hilang: {', '.join(missing_df_cols)}",
             "file_hash": file_hash,
             "data": [],
         }
@@ -278,6 +351,9 @@ def extract_pdf_tables(pdf_path: str) -> Dict[str, Any]:
     return {
         "success": True,
         "file_hash": file_hash,
+        "total_pages": total_pages,
+        "sampled_pages": pages_to_read,
+        "is_sampled": is_sampled,
         "row_count": len(df),
         "dataframe": df,
     }

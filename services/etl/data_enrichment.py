@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
 
 CATEGORY_MAPPING: Dict[str, str] = {
     "AIR": "Air Mineral",
@@ -23,13 +23,11 @@ CATEGORY_MAPPING: Dict[str, str] = {
     "TUL2": "Alat Tulis",
 }
 
+UNKNOWN_LABEL = "Tidak Diketahui"
+
 
 def parse_id_number(val: Any) -> Optional[float]:
-    """
-    Mengonversi string format numerik Indonesia ke float:
-    - Ribuan dengan pemisah titik (.) e.g. '51.263' -> 51263.0
-    - Desimal dengan pemisah koma (,) e.g. '2,00' -> 2.0, '-1,00' -> -1.0
-    """
+    """Konversi string format numerik Indonesia ('.' ribuan, ',' desimal) ke float."""
     if val is None or val == "" or pd.isna(val):
         return None
     if isinstance(val, (int, float)):
@@ -37,12 +35,10 @@ def parse_id_number(val: Any) -> Optional[float]:
     val_str = str(val).strip()
     if not val_str:
         return None
-
     if "," in val_str:
         val_str = val_str.replace(".", "").replace(",", ".")
     else:
         val_str = val_str.replace(".", "")
-
     try:
         return float(val_str)
     except ValueError:
@@ -56,27 +52,86 @@ def normalize_category(cat: Optional[Any]) -> Optional[str]:
     clean = str(cat).strip().upper()
     if not clean or clean in ("-", "NAN", "NONE"):
         return None
-    return CATEGORY_MAPPING.get(clean, clean.lower())
+    return CATEGORY_MAPPING.get(clean, str(cat).strip())
+
+
+def _parse_dates(series: pd.Series) -> pd.Series:
+    """Parsing tanggal dari format DD-MM-YYYY (PDF) dengan fallback YYYY-MM-DD (ISO)."""
+    parsed = pd.to_datetime(series, format="%d-%m-%Y", errors="coerce")
+    if parsed.isna().any():
+        fallback = pd.to_datetime(series, format="%Y-%m-%d", errors="coerce")
+        parsed = parsed.fillna(fallback)
+    return parsed
+
+
+def reconcile_saldo_rows(df: pd.DataFrame) -> Dict[str, int]:
+    """
+    Memverifikasi baris SALDO terhadap QTY transaksi non-SALDO terakhir per item (KF-04, BBT-18).
+    Baris SALDO tidak dimuat ke Fact_Stok, hanya direkonsiliasi di tahap staging/transformasi.
+    """
+    if df.empty or "KODE" not in df.columns:
+        return {"total_saldo_rows": 0, "matched": 0, "mismatched": 0}
+
+    item_col = "KODE_ITEM" if "KODE_ITEM" in df.columns else "KodeProduk"
+    qty_col = "QTY_NUM" if "QTY_NUM" in df.columns else "QTY"
+    codes = df["KODE"].fillna("").astype(str).str.strip().str.upper()
+
+    saldo_df = df[codes == "SALDO"]
+    if saldo_df.empty:
+        return {"total_saldo_rows": 0, "matched": 0, "mismatched": 0}
+
+    non_saldo_df = df[codes != "SALDO"]
+    if non_saldo_df.empty:
+        return {"total_saldo_rows": len(saldo_df), "matched": 0, "mismatched": len(saldo_df)}
+
+    last_non_saldo = non_saldo_df.groupby(item_col)[qty_col].last()
+    matched = 0
+    mismatched = 0
+
+    for item_key, saldo_qty in zip(saldo_df[item_col], saldo_df[qty_col]):
+        expected_qty = last_non_saldo.get(item_key, np.nan)
+        s_val = parse_id_number(saldo_qty)
+        e_val = parse_id_number(expected_qty)
+        if s_val is not None and e_val is not None and abs(s_val - e_val) < 1e-6:
+            matched += 1
+        else:
+            mismatched += 1
+
+    return {
+        "total_saldo_rows": int(len(saldo_df)),
+        "matched": matched,
+        "mismatched": mismatched,
+    }
 
 
 def enrich_transaction_data(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Melakukan enrichment data transaksi POS dari hasil ekstraksi dokumen PDF:
-    1. Parsing numerik format Indonesia (HARGA, MASUK, KELUAR, QTY)
-    2. Normalisasi 13 kategori barang dan flag item terhapus (StatusDihapus)
-    3. Pelacakan harga beli (modal) per item dari transaksi OPN / TRF+
-    4. Perhitungan pre-calculated facts: TotalHargaJual dan LabaKotor untuk transaksi SALE
+    Melakukan enrichment data transaksi POS secara vectorized (tanpa iterrows):
+    1. Parsing numerik format Indonesia & tanggal
+    2. Normalisasi 13 kategori barang dan pengisian 'Tidak Diketahui' untuk StatusDihapus=True
+    3. Lookup HargaBeliSatuan (metode last cost: prioritas TRF+, fallback OPN/ADJ+)
+    4. Prakalkulasi TotalHargaJual dan LabaKotor untuk transaksi SALE
     """
-    df = df.copy()
+    if df.empty:
+        return df.copy()
 
-    # Konversi numerik
+    df = df.copy()
+    df["_orig_idx"] = np.arange(len(df))
+
     for col in ["MASUK", "KELUAR", "HARGA", "QTY"]:
         if col in df.columns:
-            df[col + "_NUM"] = df[col].apply(parse_id_number)
+            if pd.api.types.is_numeric_dtype(df[col]):
+                df[col + "_NUM"] = df[col].astype(float)
+            else:
+                df[col + "_NUM"] = df[col].apply(parse_id_number)
+        else:
+            df[col + "_NUM"] = np.nan
 
-    # Status Dihapus & Kategori
+    df["dt_parsed"] = _parse_dates(df["TANGGAL"]) if "TANGGAL" in df.columns else pd.NaT
+
+    # StatusDihapus & atribut produk ('Tidak Diketahui' sesuai Bab 3.2.5.e)
     if "STATUS_DIHAPUS" in df.columns:
-        df["StatusDihapus"] = df["STATUS_DIHAPUS"].astype(bool)
+        df["StatusDihapus"] = df["STATUS_DIHAPUS"].fillna(False).astype(bool)
     elif "NAMA_PRODUK" in df.columns:
         df["StatusDihapus"] = df["NAMA_PRODUK"].isna() | (df["NAMA_PRODUK"].astype(str).str.strip() == "")
     else:
@@ -87,34 +142,45 @@ def enrich_transaction_data(df: pd.DataFrame) -> pd.DataFrame:
     else:
         df["KategoriNormalized"] = None
 
-    # Lacak running Harga Beli Modal per item dari mutasi masuk (OPN, TRF+, ADJ+)
-    latest_cost_map: Dict[str, float] = {}
-    price_per_unit_list = []
-    
+    for text_col in ["NAMA_PRODUK", "SATUAN"]:
+        if text_col not in df.columns:
+            df[text_col] = UNKNOWN_LABEL
+        else:
+            empty_mask = df[text_col].isna() | (df[text_col].astype(str).str.strip() == "")
+            df.loc[empty_mask | df["StatusDihapus"], text_col] = UNKNOWN_LABEL
+
+    cat_empty_mask = df["KategoriNormalized"].isna() | (df["KategoriNormalized"].astype(str).str.strip() == "")
+    df.loc[cat_empty_mask | df["StatusDihapus"], "KategoriNormalized"] = UNKNOWN_LABEL
+
+    # Vectorized Last Cost Lookup terurut kronologis per item
     item_col = "KODE_ITEM" if "KODE_ITEM" in df.columns else "KodeProduk"
-    
-    for idx, row in df.iterrows():
-        code_item = str(row.get(item_col, "")).strip()
-        code_tx = str(row.get("KODE", "")).strip().upper()
-        price_raw = row.get("HARGA_NUM")
-        price_val = float(price_raw) if price_raw is not None and not pd.isna(price_raw) else 0.0
+    df["_item_key"] = df[item_col].fillna("").astype(str).str.strip()
+    df["_no_urut_sort"] = pd.to_numeric(df["NO_URUT"], errors="coerce").fillna(0) if "NO_URUT" in df.columns else 0
 
-        # Jika transaksi mencerminkan harga modal masuk
-        if code_tx in ("OPN", "TRF+", "ADJ+") and price_val > 0:
-            latest_cost_map[code_item] = price_val
+    df_sorted = df.sort_values(
+        by=["_item_key", "dt_parsed", "_no_urut_sort", "_orig_idx"],
+        kind="mergesort",
+    )
 
-        # Ambil harga modal terakhir untuk item ini (fallback ke harga jual jika belum ada riwayat modal)
-        cost_price = latest_cost_map.get(code_item, price_val)
-        price_per_unit_list.append(cost_price)
+    kode_upper = df_sorted["KODE"].fillna("").astype(str).str.strip().str.upper()
+    harga_pos = df_sorted["HARGA_NUM"].where(df_sorted["HARGA_NUM"].fillna(0.0) > 0.0)
 
-    df["HargaBeliSatuan"] = price_per_unit_list
+    # Prioritas 1: last cost dari TRF+ terakhir sebelum tanggal SALE (Bab 3.2.4.e)
+    trf_cost = harga_pos.where(kode_upper == "TRF+").groupby(df_sorted["_item_key"]).ffill()
+    # Prioritas 2: fallback harga modal OPN / ADJ+ jika belum ada TRF+ sebelumnya
+    init_cost = harga_pos.where(kode_upper.isin(["OPN", "TRF+", "ADJ+"])).groupby(df_sorted["_item_key"]).ffill()
+    # Prioritas 3: fallback harga transaksi saat itu (0.0 jika kosong)
+    df_sorted["HargaBeliSatuan"] = trf_cost.fillna(init_cost).fillna(df_sorted["HARGA_NUM"]).fillna(0.0)
 
-    # Kalkulasi TotalHargaJual dan LabaKotor untuk SALE
+    # Kembalikan ke urutan baris asli
+    df = df_sorted.sort_values(by="_orig_idx", kind="mergesort")
+
+    # Prakalkulasi TotalHargaJual dan LabaKotor untuk SALE
     df["TotalHargaJual"] = 0.0
     df["LabaKotor"] = 0.0
 
     if "KODE" in df.columns:
-        is_sale = df["KODE"].astype(str).str.strip().str.upper() == "SALE"
+        is_sale = df["KODE"].fillna("").astype(str).str.strip().str.upper() == "SALE"
         qty_out = df.loc[is_sale, "KELUAR_NUM"].fillna(0.0)
         sell_price = df.loc[is_sale, "HARGA_NUM"].fillna(0.0)
         buy_price = df.loc[is_sale, "HargaBeliSatuan"].fillna(0.0)
@@ -122,4 +188,5 @@ def enrich_transaction_data(df: pd.DataFrame) -> pd.DataFrame:
         df.loc[is_sale, "TotalHargaJual"] = qty_out * sell_price
         df.loc[is_sale, "LabaKotor"] = qty_out * (sell_price - buy_price)
 
+    df = df.drop(columns=["_orig_idx", "_item_key", "_no_urut_sort"])
     return df
