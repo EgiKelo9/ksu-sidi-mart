@@ -1,374 +1,323 @@
 # TECHNICAL SPECIFICATION DOCUMENT (TECH SPEC)
-**Sistem Business Intelligence dengan Metode OLAP dan K-Means Clustering untuk Analisis Penjualan dan Segmentasi Stok Barang pada KSU SIDI Mart**
+**Implementasi *Business Intelligence* dengan Metode OLAP dan *K-Means Clustering* untuk Analisis Penjualan dan Segmentasi Stok Barang pada KSU SIDI Mart**
 
 ---
 
-## 1. Pendahuluan dan Ikhtisar Teknis
+## 1. Pendahuluan dan Metodologi Rekayasa
 
 ### 1.1. Tujuan Dokumen
-Dokumen Spesifikasi Teknis (*Technical Specification*) ini menerjemahkan kebutuhan fungsional (`KF-01` s.d. `KF-07`) dan kebutuhan non-fungsional (`KNF-01` s.d. `KNF-03`) dari *Product Requirements Document* (PRD) menjadi rancangan rekayasa perangkat lunak, skema basis data, spesifikasi *pipeline* pemrosesan data, rumusan matematis algoritma pembelajaran mesin, serta kontrak antarmuka pemrograman aplikasi (*API Contract*).
+Dokumen ini menerjemahkan kebutuhan fungsional (`KF-01` s.d. `KF-08`) dan kebutuhan non-fungsional (`KNF-01` s.d. `KNF-04`) dari [prd.md](./prd.md) serta rancangan Bab III Skripsi menjadi spesifikasi arsitektur 4 lapis, skema fisik *Data Warehouse* (*Galaxy Schema*), spesifikasi *pipeline* ETL (`pdfplumber` & `pandas`), formulasi matematis *Multi-Run K-Means Clustering* (`scikit-learn`), standar keamanan autentikasi sesi, dan kontrak *API Routes* Next.js 16.
 
-### 1.2. Metodologi Rekayasa Sistem
-Pengembangan sistem mengikuti siklus hidup pengembangan perangkat lunak **Waterfall** (Syarif & Pratama, 2021) dan metodologi perancangan *data warehouse* **Nine Step Kimball Methodology** (Kimball & Ross, 2010; Uddin dkk., 2024) yang dilaksanakan secara sekuensial:
-1. **Analisis Kebutuhan Sistem**: Pemetaan kebutuhan fungsional, non-fungsional, dan aturan logika bisnis dari hasil audit $217.036$ baris data transaksi POS KSU SIDI Mart periode Januari–Desember 2024.
-2. **Perancangan Sistem**: Perancangan arsitektur *Galaxy Schema Data Warehouse*, *pipeline* ETL, kueri multidimensional OLAP, alur *K-Means Clustering*, pemodelan UML (*Use Case* dan *Activity Diagram*), serta perancangan antarmuka (*wireframe* 5 halaman utama).
-3. **Implementasi Sistem**: Pengodean terpisah antara layanan pemrosesan data berbasis Python (`pdfplumber`, `pandas`, `scikit-learn`), layanan web & *middleware* berbasis Node.js (`Next.js`), serta manajemen *data warehouse* berbasis `PostgreSQL`.
-4. **Pengujian Sistem**: Verifikasi fungsionalitas dan performa melalui skenario *Black Box Testing* (`BBT-01` s.d. `BBT-21`) dan validasi pengguna melalui *User Acceptance Testing* (UAT).
+### 1.2. Metodologi Pengembangan
+* **SDLC**: *Waterfall* (Analisis Kebutuhan -> Desain Sistem -> Implementasi -> Pengujian -> Pemeliharaan).
+* **Data Warehouse**: *Nine Step Kimball Methodology* (Kimball & Ross, 2010) dengan arsitektur **Galaxy Schema (*Fact Constellation*)**.
 
 ---
 
-## 2. Arsitektur Sistem dan Spesifikasi Lingkungan (*System Architecture*)
+## 2. Arsitektur Sistem 4 Lapis & Tumpukan Teknologi (Subbab 3.2.3, Tabel 3.5)
 
-### 2.1. Spesifikasi Lingkungan Eksekusi dan Tumpukan Teknologi (*Tech Stack*)
-Sesuai Subbab 7.4 pada dokumen proposal, sistem diimplementasikan dan diuji pada lingkungan pengembangan lokal (*local development environment*) dengan rincian komponen teknis sebagai berikut:
+### 2.1. Spesifikasi Perangkat Lunak dan Lingkungan
 
-| Lapisan Sistem | Teknologi / Pustaka | Spesifikasi Peran Teknis |
+| Komponen | Spesifikasi | Fungsi Teknis |
 | :--- | :--- | :--- |
-| **IDE & Lingkungan Kerja** | Visual Studio Code | Editor kode sumber utama yang dijalankan pada mesin pengembang berspesifikasi standar. |
-| **Client-Side (Presentation)** | Next.js (React / Node.js) | Merender $5$ halaman antarmuka pengguna (*Login*, *Beranda*, *Penjualan*, *Stok Barang*, *Tambah Data*), tabel interaktif, penanda visual anomali, dan komponen grafik (*chart*). |
-| **Server-Side Middleware** | Next.js *API Routes* (Node.js) | Mengisolasi koneksi basis data agar kredensial dan kueri SQL tidak pernah terekspos ke *client-side* (`KNF-02`), mengelola autentikasi sesi, serta memicu eksekusi skrip Python di latar belakang (*background process*). |
-| **Ekstraksi Dokumen** | Python (`pdfplumber`) | Mengekstraksi tabel teks terstruktur dari dokumen PDF multi-halaman laporan *stock control* POS KSU SIDI Mart serta membuang baris *header* berulang di setiap halaman. |
-| **Mesin ETL & Preprocessing** | Python (`pandas`) | Menangani *data cleaning*, deduplikasi dokumen, deteksi transaksi *void*, pemetaan $7$ kode transaksi, eksklusi item tanpa *master data*, serta *feature selection* dan *outlier handling*. |
-| **Mesin Machine Learning** | Python (`scikit-learn`) | Menjalankan normalisasi *Min-Max*, algoritma *Multi-Run K-Means Clustering* ($k = 3$, $\text{n\_init} = 10$), serta kalkulasi *Silhouette Coefficient* dan *Davies-Bouldin Index* (DBI). |
-| **DBMS & Data Warehouse** | PostgreSQL | Menyimpan struktur *Galaxy Schema* (`Fact_Stok`, `Fact_Penjualan`, dan dimensi terkonformasi), tabel `segmentasi_stok`, serta mengeksekusi kueri agregasi OLAP. |
+| **Bahasa Pemrograman** | Python 3.10+, TypeScript / JavaScript (Node.js 20+) | Python untuk ekstraksi PDF, *pipeline* ETL, dan *K-Means Clustering*; TypeScript/Node.js untuk antarmuka web dan *API Routes*. |
+| **Framework Web & UI** | Next.js 16 (App Router), React 19, Tailwind CSS v4, `lucide-react`, `recharts` | Rendering 5 halaman antarmuka responsif, kontrol filter multidimensi, 6 jenis grafik analitik, dan *server-side API Routes*. |
+| **Pustaka Python** | `pdfplumber`, `numpy`, `pandas`, `psycopg2-binary`, `SQLAlchemy`, `python-dotenv` (referensi algoritma: `scikit-learn`) | Ekstraksi tabel PDF multi-halaman, transformasi ETL, serta implementasi manual berbasis `numpy` merujuk desain `scikit-learn` untuk normalisasi *Min-Max*, *K-Means Clustering*, *Silhouette*, dan DBI, serta pemuatan *bulk* PostgreSQL. |
+| **DBMS & Data Warehouse** | PostgreSQL 14+ (`db_ksu_sidi_mart_dw`) | Penyimpanan *Galaxy Schema*, tabel segmentasi & evaluasi klaster, tabel operasional (akun & riwayat unggah), serta eksekusi kueri agregasi OLAP. |
+| **Text Editor & VCS** | Antigravity IDE, Git & GitHub | Pengembangan kode sumber dengan alur percabangan fitur dan penggabungan via *Pull Request* ke `main`. |
+| **Lingkungan Eksekusi** | Komputer pengembangan lokal | Eksekusi prototipe, pengujian *Black Box* (`BBT-01` s.d. `BBT-21`, termasuk benchmark `KF-02` & `KNF-01`), dan demonstrasi UAT. |
 
-### 2.2. Diagram Arsitektur Komponen dan Aliran Data Teknis
+### 2.2. Diagram Arsitektur 4 Lapis (Gambar 3.2)
+
 ```mermaid
 flowchart TB
-    subgraph ClientLayer["Client-Side Layer (Browser - Next.js UI)"]
-        P1["Halaman Login"]
-        P2["Halaman Beranda"]
-        P3["Halaman Penjualan (OLAP)"]
-        P4["Halaman Stok Barang (K-Means)"]
-        P5["Halaman Tambah Data (PDF Upload & Preview)"]
+    subgraph ClientLayer["1. Lapisan Presentasi (Next.js Client)"]
+        P_Login["Halaman Login (/login)"]
+        P_Dash["Beranda (/), Penjualan (/penjualan), Stok Barang (/stok-barang)"]
+        P_Upload["Halaman Tambah Data (/tambah-data)"]
     end
 
-    subgraph ServerLayer["Server-Side Layer (Node.js - Next.js API Routes)"]
-        API_Auth["/api/auth/*\nAutentikasi & Manajemen Sesi"]
-        API_Upload["/api/upload & /api/etl\nValidasi File & Orkestrasi Pipeline"]
-        API_OLAP["/api/olap/*\nEksekusi Kueri Slice, Dice, Drill-Down"]
-        API_Stock["/api/clustering/*\nPengambilan Data Segmentasi & Riwayat Stok"]
+    subgraph ServerLayer["2. Lapisan Logika Aplikasi (Next.js 16 Proxy & API Routes)"]
+        M_Proxy["src/proxy.ts (Route Guard)"]
+        API_Auth["/api/auth/* (HMAC-SHA256 & Timeout 30 Menit)"]
+        API_OLAP["/api/dashboard/summary & /api/olap/sales"]
+        API_Stock["/api/clustering/stock"]
+        API_Upload["/api/upload/preview, /commit, /history"]
     end
 
-    subgraph PythonWorker["Data Processing & ML Layer (Python Runtime)"]
-        Mod_Extract["Extractor Module (pdfplumber)\n- Validasi 7 Kolom Wajib\n- Stripping Header Berulang\n- Deteksi 3 Baris REF# Sama (Void)"]
-        Mod_ETL["ETL Pipeline Module (pandas)\n- Pemetaan 7 Kode Transaksi\n- Rekonsiliasi SALDO\n- Eksklusi 4.813 Item Non-Master\n- Transformasi Surrogate Key"]
-        Mod_KMeans["Clustering Module (scikit-learn)\n- Cross-Fact Aggregation\n- Cleaning, Feature Selection, Outlier Handling\n- Min-Max Normalization\n- K-Means (k=3, n_init=10)\n- Evaluasi Silhouette & DBI"]
+    subgraph PythonLayer["3. Mesin Pemrosesan Data (Python Engine)"]
+        Py_Extract["Ekstraksi PDF (pdfplumber)\nValidasi 7 Kolom & Strip Header"]
+        Py_ETL["Pipeline ETL (pandas)\nVoid, Normalisasi 13 Kategori, Last Cost, SCD2"]
+        Py_ML["Klasterisasi & Evaluasi (scikit-learn)\nCross-Fact 5 Fitur, Min-Max, K-Means k=3, Silhouette & DBI"]
     end
 
-    subgraph StorageLayer["Data Storage & Data Warehouse Layer (PostgreSQL)"]
-        DW_Dim[("Conformed Dimensions:\n- Dim_Waktu\n- Dim_Produk\n- Dim_JenisTransaksi")]
-        DW_Fact[("Fact Tables (Galaxy Schema):\n- Fact_Penjualan\n- Fact_Stok")]
-        DW_Seg[("Analytical & ML Table:\n- segmentasi_stok\n- log_unggah_dokumen")]
+    subgraph StorageLayer["4. Lapisan Penyimpanan Data (PostgreSQL)"]
+        DB_DW[("Data Warehouse (Galaxy Schema)\nDim_Waktu, Dim_Produk, Dim_Transaksi_Stok\nFact_Penjualan, Fact_Stok")]
+        DB_ML[("Tabel Segmentasi & Evaluasi\nsegmentasi_stok, evaluasi_klaster")]
+        DB_Ops[("Tabel Operasional\nusers, log_unggah_dokumen")]
     end
 
-    P1 <--> API_Auth
-    P2 <--> API_OLAP
-    P2 <--> API_Stock
-    P3 <--> API_OLAP
-    P4 <--> API_Stock
-    P5 <--> API_Upload
+    P_Login <--> API_Auth
+    P_Dash <--> API_OLAP
+    P_Dash <--> API_Stock
+    P_Upload <--> API_Upload
+    M_Proxy -.-> P_Dash
+    M_Proxy -.-> P_Upload
 
-    API_Upload -->|"Spawn Process / Trigger"| Mod_Extract
-    Mod_Extract -->|"DataFrame Mentah + Flag Void"| Mod_ETL
-    Mod_ETL -->|"Bulk Insert / Upsert"| DW_Dim
-    Mod_ETL -->|"Bulk Insert Fact"| DW_Fact
-    DW_Fact -->|"Cross-Fact SQL Query"| Mod_KMeans
-    DW_Dim -->|"Join Conformed Dimensions"| Mod_KMeans
-    Mod_KMeans -->|"Simpan Atribut, Label Klaster & Metrik"| DW_Seg
+    API_Auth <--> DB_Ops
+    API_OLAP <--> DB_DW
+    API_Stock <--> DB_ML
+    API_Stock <--> DB_DW
+    API_Upload <--> DB_Ops
 
-    API_Auth <--> StorageLayer
-    API_OLAP <-->|"Kueri Analitis (< 5 detik)"| DW_Fact
-    API_OLAP <--> DW_Dim
-    API_Stock <--> DW_Seg
-    API_Stock <--> DW_Fact
+    API_Upload -->|"Spawn Subprocess (preview)"| Py_Extract
+    API_Upload -->|"Spawn Subprocess (commit)"| Py_ETL
+    Py_Extract -->|"Data Pratinjau + Anomali"| Py_ETL
+    Py_ETL -->|"Bulk Insert Atomik"| DB_DW
+    Py_ETL -->|"Auto-Trigger"| Py_ML
+    DB_DW -->|"Cross-Fact Query"| Py_ML
+    Py_ML -->|"Simpan Klaster & Skor"| DB_ML
 ```
 
 ---
 
-## 3. Perancangan Data Warehouse (*Galaxy Schema*)
+## 3. Perancangan Data Warehouse — *Galaxy Schema* (Subbab 3.2.4, Gambar 3.3)
 
-Berdasarkan Subbab 6.1.3, 6.1.4, dan 7.3.3 pada proposal, *data warehouse* dirancang menggunakan metode **Nine Step Kimball Methodology** dengan arsitektur **Galaxy Schema** (*Fact Constellation*). Skema ini menggunakan dua tabel fakta yang berbagi tabel dimensi terkonformasi (*conformed dimensions*) dan dihubungkan menggunakan *surrogate key* bertipe integer (`INT`) untuk mengoptimalkan performa *join* pada kueri OLAP dan *cross-fact query*.
+### 3.1. Diagram Hubungan Entitas (*Galaxy Schema ERD*)
 
-### 3.1. Diagram Skema Hubungan Entitas (*Galaxy Schema ERD*)
 ```mermaid
 erDiagram
     Dim_Waktu ||--o{ Fact_Penjualan : "IDWaktu"
     Dim_Waktu ||--o{ Fact_Stok : "IDWaktu"
     Dim_Produk ||--o{ Fact_Penjualan : "IDProduk"
     Dim_Produk ||--o{ Fact_Stok : "IDProduk"
-    Dim_JenisTransaksi ||--o{ Fact_Stok : "IDJenisTransaksi"
-    Dim_Produk ||--o| segmentasi_stok : "IDProduk"
+    Dim_Transaksi_Stok ||--o{ Fact_Stok : "IDJenisTransaksi"
+    Dim_Produk ||--o{ segmentasi_stok : "IDProduk"
 
     Dim_Waktu {
-        INT IDWaktu PK "Surrogate Key"
-        DATE Tanggal "Tanggal Transaksi"
-        INT Hari "1-31"
-        INT Bulan "1-12"
-        VARCHAR NamaBulan "Januari-Desember"
-        INT Kuartal "1-4"
-        INT Tahun "Tahun Kalender (2024)"
+        INT IDWaktu PK
+        DATE Tanggal UK
+        INT Hari
+        INT Bulan
+        VARCHAR NamaBulan
+        INT Kuartal
+        INT Tahun
     }
 
     Dim_Produk {
-        INT IDProduk PK "Surrogate Key"
-        VARCHAR KodeItem "Natural Key dari POS"
-        VARCHAR NamaProduk "Nama Produk (NULL jika dihapus)"
-        VARCHAR Kategori "13 Kategori Barang"
-        VARCHAR Satuan "Satuan Barang"
-        BOOLEAN IsMasterDeleted "TRUE jika termasuk 4.813 item terhapus"
+        INT IDProduk PK
+        VARCHAR KodeProduk
+        VARCHAR NamaProduk
+        VARCHAR Kategori
+        VARCHAR Satuan
+        BOOLEAN StatusDihapus
+        DATE ValidDari "SCD2"
+        DATE ValidHingga "SCD2"
+        BOOLEAN Aktif "SCD2"
     }
 
-    Dim_JenisTransaksi {
-        INT IDJenisTransaksi PK "Surrogate Key"
-        VARCHAR KodeTransaksi "OPN, SALDO, SALE, TRF+, TRF-, ADJ+, ADJ-"
-        VARCHAR JenisPergerakan "Buka, Masuk, Keluar, Rekonsiliasi"
-        TEXT Deskripsi "Keterangan Logika Bisnis"
+    Dim_Transaksi_Stok {
+        INT IDJenisTransaksi PK
+        VARCHAR KodeTransaksi UK
+        VARCHAR JenisPergerakan
+        TEXT DeskripsiTransaksi
     }
 
     Fact_Penjualan {
-        BIGINT IDPenjualan PK "Surrogate Key"
-        INT IDWaktu FK "Ref ke Dim_Waktu"
-        INT IDProduk FK "Ref ke Dim_Produk"
-        VARCHAR NoReferensi "REF# dari dokumen PDF"
-        INT JumlahTerjual "Nilai kolom KELUAR pada kode SALE"
-        NUMERIC HargaJualSatuan "Nilai kolom HARGA pada kode SALE"
-        NUMERIC TotalPendapatan "JumlahTerjual * HargaJualSatuan"
-        NUMERIC EstimasiKeuntungan " Pendapatan dikurangi modal"
-        INT SaldoAkhir "Nilai kolom QTY setelah transaksi"
-        BOOLEAN Void "TRUE jika terdeteksi pola 3 baris REF# sama"
+        BIGINT IDPenjualan PK
+        INT IDWaktu FK
+        INT IDProduk FK
+        VARCHAR NoReferensi
+        INT NoUrut
+        INT JumlahTerjual
+        NUMERIC HargaJualSatuan
+        NUMERIC HargaBeliSatuan
+        NUMERIC TotalHargaJual "prakalkulasi"
+        NUMERIC LabaKotor "prakalkulasi"
+        INT SaldoAkhir "audit QTY berjalan"
+        BOOLEAN Void
     }
 
     Fact_Stok {
-        BIGINT IDStok PK "Surrogate Key"
-        INT IDWaktu FK "Ref ke Dim_Waktu"
-        INT IDProduk FK "Ref ke Dim_Produk"
-        INT IDJenisTransaksi FK "Ref ke Dim_JenisTransaksi"
-        VARCHAR NoReferensi "REF# dari dokumen PDF"
-        INT Jumlah "Nilai MASUK atau KELUAR sesuai kode"
-        NUMERIC HargaModalSatuan "Nilai kolom HARGA (Modal/Beli)"
-        INT SaldoAkhir "Nilai kolom QTY setelah transaksi"
-        BOOLEAN Void "Status pembatalan transaksi"
+        BIGINT IDStok PK
+        INT IDWaktu FK
+        INT IDProduk FK
+        INT IDJenisTransaksi FK
+        VARCHAR NoReferensi
+        INT NoUrut
+        INT Jumlah
+        NUMERIC HargaModalSatuan
+        INT QtyBerjalan
+        BOOLEAN Void
     }
 
     segmentasi_stok {
-        INT IDSegmentasi PK "Surrogate Key"
-        INT IDProduk FK "Ref ke Dim_Produk (One Item per Year)"
-        INT Tahun "Tahun Agregasi (2024)"
-        INT StokBuka "SUM(Jumlah) WHERE JenisPergerakan = Buka"
-        INT StokMasuk "SUM(Jumlah) WHERE JenisPergerakan = Masuk"
-        INT StokKeluar "SUM(Stok.Jumlah Keluar) + SUM(Penjualan.JumlahTerjual)"
-        INT StokPenyesuaian "Akumulasi Penyesuaian Manual"
-        INT StokTutup "Saldo Penutup Akhir Periode"
-        INT StockoutDays "COUNT(hari, QTY <= 0)"
-        VARCHAR LabelKlaster "Fast-Moving, Slow-Moving, Non-Moving"
+        INT IDSegmentasi PK
+        INT IDProduk FK
+        INT Tahun
+        INT StokBuka
+        INT StokMasuk
+        INT StokKeluar
+        INT StokTutup
+        INT StockoutDays
+        VARCHAR Klaster
+        TIMESTAMP UpdatedAt
+    }
+
+    evaluasi_klaster {
+        INT IDEvaluasi PK
+        INT Tahun UK
+        INT TotalItemAktif
+        INT JumlahFastMoving
+        INT JumlahSlowMoving
+        INT JumlahNonMoving
+        NUMERIC SilhouetteScore
+        NUMERIC DaviesBouldinIndex
+        NUMERIC Wcss
+        INT NInit
+        BOOLEAN IsValid
+        JSONB SentroidNormalized
+        JSONB SentroidOriginal
+        TIMESTAMP EvaluatedAt
+    }
+
+    log_unggah_dokumen {
+        INT IDLog PK
+        VARCHAR NamaFile
+        VARCHAR FileHash UK
+        BIGINT UkuranBytes
+        INT JumlahBaris
+        VARCHAR CakupanKategori
+        TIMESTAMP TanggalUnggah
+        VARCHAR Status
+        TEXT Pesan
+    }
+
+    users {
+        INT IDUser PK
+        VARCHAR Username UK
+        VARCHAR PasswordHash
+        VARCHAR NamaLengkap
+        VARCHAR Role
+        TIMESTAMP CreatedAt
     }
 ```
 
-### 3.2. Spesifikasi Kamus Data (*Data Dictionary*)
+### 3.2. Catatan Keputusan Skema Fisik
+1. **Conformed Dimensions**: `Dim_Waktu` dan `Dim_Produk` digunakan bersama oleh `Fact_Penjualan` dan `Fact_Stok` untuk mendukung *cross-fact query*. `NamaBulan` dan `Kuartal` disimpan pada `Dim_Waktu` untuk mempercepat agregasi OLAP tanpa komputasi ulang string.
+2. **SCD Tipe 2 pada `Dim_Produk`**: Menggunakan *partial unique index* `UNIQUE ("KodeProduk") WHERE "Aktif" = TRUE`. Saat atribut deskriptif (`NamaProduk`, `Kategori`, `Satuan`, `StatusDihapus`) berubah, baris lama ditutup (`ValidHingga = tanggal_perubahan - 1`, `Aktif = FALSE`) dan versi baru disisipkan (`ValidDari = tanggal_perubahan`, `Aktif = TRUE`). Untuk `StatusDihapus = TRUE`, kolom `NamaProduk`, `Kategori`, dan `Satuan` diisi `"Tidak Diketahui"`.
+3. **`Dim_Transaksi_Stok`**: Memetakan `OPN` -> `'Buka'`, `TRF+` -> `'Masuk'`, `TRF-` -> `'Keluar'`, `ADJ+` & `ADJ-` -> `'Penyesuaian'`, `SALE` -> `'Keluar'`, `SALDO` -> `'Rekonsiliasi'` sesuai Subbab 3.2.4.d.
+4. **Kolom `SaldoAkhir` pada `Fact_Penjualan`**: Meskipun pada diagram konseptual Gambar 3.3 tidak digambarkan eksplisit, audit dataset aktual `217.036` baris menunjukkan **8.052 dari 8.468 baris `QTY < 0` (95,1%) terjadi pada baris `SALE`**. Penyimpanan `SaldoAkhir` dan `NoUrut` pada `Fact_Penjualan` diperlukan agar *view* `vw_stok_negatif_terkini`, tabel riwayat stok gabungan (`vw_riwayat_mutasi_stok`), dan kalkulasi `StockoutDays` akurat lintas kedua tabel fakta.
+5. **Tabel `evaluasi_klaster`**: Menyimpan skor `SilhouetteScore`, `DaviesBouldinIndex`, `Wcss`, status validitas (`SilhouetteScore >= 0.5`), jumlah anggota per segmen FSN, serta koordinat sentroid 5 fitur ternormalisasi (`0–1`) dan skala asli dalam format `JSONB` untuk Halaman Beranda dan Stok Barang.
 
-1. **Tabel Dimensi `Dim_Produk`**:
-   * Menyimpan $16.040$ item unik hasil ekstraksi.
-   * Mencakup $13$ kategori barang: air mineral, alat rumah tangga, es krim (*frozen*), alat listrik, minyak goreng, obat-obatan, pangan, beras, rokok, rupa-rupa, sandang, susu bubuk, dan alat tulis.
-   * Atribut `IsMasterDeleted` bernilai `TRUE` untuk $4.813$ item ($\approx 30\%$) yang telah dihapus dari *master data* sistem sumber sehingga tidak memiliki atribut nama, kategori, dan satuan.
-2. **Tabel Dimensi `Dim_Waktu`**:
-   * Mendukung operasi *drill-down* dan *roll-up* OLAP pada hierarki waktu (`Tahun` $\rightarrow$ `Kuartal` $\rightarrow$ `Bulan` $\rightarrow$ `Tanggal`) selama periode Januari–Desember 2024.
-3. **Tabel Dimensi `Dim_JenisTransaksi`**:
-   * Memetakan kode transaksi ke dalam kelompok pergerakan (`JenisPergerakan`: `'Buka'`, `'Masuk'`, `'Keluar'`, `'Rekonsiliasi'`) sesuai Gambar 7.5 dan Tabel 7.7.
-4. **Tabel Fakta `Fact_Penjualan` & `Fact_Stok`**:
-   * Memisahkan metrik penjualan komersial (`Fact_Penjualan`) dan pergerakan fisik gudang (`Fact_Stok`) sesuai rancangan *Galaxy Schema* (Gambar 7.2 dan Gambar 7.5).
-5. **Tabel Analitik `segmentasi_stok`**:
-   * Menyimpan hasil *cross-fact query* (Gambar 7.5) dengan granularitas **satu baris per item per tahun** (*one data point = one item per year*) beserta label hasil klasterisasi *K-Means*.
+### 3.3. View Analitik & Indeks Performa (`KNF-01 < 5 detik`)
+* **Indeks Utama**: `Dim_Produk("KodeProduk")`, `Dim_Produk("Aktif", "StatusDihapus", "Kategori")`, `Dim_Waktu("Tahun", "Bulan", "Tanggal")`, *partial index* `Fact_Penjualan("IDWaktu", "IDProduk") WHERE "Void" = FALSE`, `Fact_Penjualan("NoReferensi")`, `Fact_Stok("IDProduk", "IDWaktu") WHERE "Void" = FALSE`, *partial index* `Fact_Stok("QtyBerjalan") WHERE "QtyBerjalan" < 0`, serta indeks `segmentasi_stok("Tahun", "Klaster")`.
+* **`vw_ringkasan_penjualan_kategori`**: Agregasi bulanan `Fact_Penjualan` per kategori (`Void = FALSE`, `StatusDihapus = FALSE`).
+* **`vw_stok_negatif_terkini`**: Menggabungkan (`UNION ALL`) posisi stok terakhir non-void dari `Fact_Stok` (`QtyBerjalan`) dan `Fact_Penjualan` (`SaldoAkhir`), mengambil baris transaksi terakhir per `IDProduk` aktif (`StatusDihapus = FALSE`) dengan saldo `< 0`.
+* **`vw_riwayat_mutasi_stok`**: Menyatukan `Fact_Stok` (`OPN`, `TRF+`, `TRF-`, `ADJ+`, `ADJ-`) dan `Fact_Penjualan` (`SALE`) dalam satu aliran riwayat mutasi stok dengan tanda kuantitas positif (`OPN`, `TRF+`, `ADJ+`) dan negatif (`SALE`, `TRF-`, `ADJ-`).
 
 ---
 
-## 4. Spesifikasi Pipeline Ekstraksi PDF dan ETL (`pdfplumber` & `pandas`)
+## 4. Spesifikasi Pipeline Ekstraksi PDF dan ETL (Subbab 3.2.5, Gambar 3.4)
 
-Berdasarkan Subbab 7.2, 7.3.3 (Gambar 7.3), dan 7.4, *pipeline* ETL dirancang untuk memproses $\sim 217.036$ baris transaksi dengan target waktu eksekusi $\le 15$ menit (`KF-02`, `BBT-19`).
+Target kinerja: pemrosesan `217.036` hingga `300.000` baris selesai dalam waktu **$\le 15$ menit** (`KF-02`, `BBT-19`).
 
-### 4.1. Tahap 1: Validasi File dan Ekstraksi PDF (`pdfplumber`)
-1. **Validasi Ekstensi File (`BBT-08`)**:
-   * Memeriksa ekstensi dan *MIME type* (`application/pdf`). Jika tidak sesuai, kembalikan pesan: `"Format file tidak didukung. Gunakan file PDF"`.
-2. **Deduplikasi File Unggahan (`BBT-07`)**:
-   * Menghitung nilai *hash* `SHA-256` dari biner dokumen PDF dan mencocokkannya dengan tabel riwayat unggahan (`log_unggah_dokumen`). Jika *hash* sudah terdaftar, tolak penyimpanan dan tampilkan peringatan duplikasi data.
-3. **Penanganan *Header* Berulang Multi-Halaman**:
-   * Membaca setiap halaman PDF menggunakan `pdfplumber.open()`.
-   * Mengidentifikasi baris *header* tabel pada halaman pertama dan mengabaikan (*strip*) baris *header* identik yang berulang pada halaman ke-$2$ hingga halaman terakhir.
-4. **Validasi Struktur 7 Kolom Wajib (`KF-03`, `BBT-04`, `BBT-05`)**:
-   * Memastikan eksistensi himpunan kolom wajib:
-     $$\mathcal{C}_{\text{wajib}} = \{\texttt{TANGGAL}, \texttt{REF\#}, \texttt{KODE}, \texttt{MASUK}, \texttt{KELUAR}, \texttt{HARGA}, \texttt{QTY}\}$$
-   * Apabila terdapat kolom dalam $\mathcal{C}_{\text{wajib}}$ yang hilang, proses dihentikan dan sistem mengembalikan daftar spesifik nama kolom yang tidak sesuai kepada pengguna.
+### 4.1. Tahap 1–2: Ekstraksi (`pdfplumber`) & Validasi Format/Skema
+1. **Validasi Ekstensi & Magic Bytes (`BBT-08`)**: Memeriksa ekstensi `.pdf` dan header biner `%PDF-`. Jika tidak valid, tolak dengan pesan `"Format file tidak didukung. Gunakan file PDF"`.
+2. **Validasi Header 7 Kolom Wajib (`KF-01`, `KF-03`, `BBT-05`)**: Memindai teks header tabel pada halaman awal PDF untuk memverifikasi keberadaan token kolom:
+   $$\mathcal{C}_{\text{wajib}} = \{\texttt{TANGGAL}, \texttt{REF\#}, \texttt{KODE}, \texttt{MASUK}, \texttt{KELUAR}, \texttt{HARGA}, \texttt{QTY}\}$$
+   Jika ada kolom yang hilang, hentikan proses dan kembalikan daftar eksplisit nama kolom yang tidak sesuai.
+3. **Ekstraksi Multi-Halaman Berbasis *Word Bounding Box***: Mengabaikan baris header berulang (`KOPMEN`, `STOCK KONTROL`, `TANGGAL :`, `Tgl cetak`, `Hal :`, `NO. TANGGAL`), mengekstrak header item (barcode 10–15 digit, nama, kategori, satuan), dan memetakan baris transaksi dengan 7 kode valid.
 
-### 4.2. Tahap 2: Transformasi, Deteksi Anomali, dan Logika 7 Kode Transaksi (`pandas`)
+### 4.2. Tahap 3–4: Staging, Deduplikasi, dan Deteksi *Void*
+1. **Deduplikasi Berkas (`KF-01`, `BBT-07`)**: Menghitung `SHA-256` berkas PDF dan mencocokkannya dengan `log_unggah_dokumen."FileHash"`. Jika sudah ada, tahap *preview* menandai `is_duplicate = true` (menonaktifkan tombol simpan) dan tahap *commit* menolak penyimpanan sebelum menulis baris fakta apa pun.
+2. **Deteksi Transaksi *Void* (`BBT-06`)**:
+   * Pola utama: **3 baris berurutan** pada kombinasi `(KODE_ITEM, REF#)` yang sama ditandai `Void = True`.
+   * Penanganan *edge case* pembatalan ganda pada dataset riil (grup `(KODE_ITEM, REF#)` berurutan dengan ukuran $> 3$ yang mengandung baris pembalik `KELUAR < 0`): setiap pasangan baris pembalik (`+q`, `-q`, `NaN`) ditandai `Void = True` sehingga tidak pernah ada baris `SALE` non-void dengan `JumlahTerjual < 0`.
 
-#### A. Algoritma Deteksi Baris *Void* (`BBT-06`)
-Transaksi batal (*void*) diidentifikasi dari pola **tiga ($3$) baris berurutan yang memiliki nilai `REF#` sama** pada satu item:
-* Dalam `pandas.DataFrame`, dilakukan pengelompokan atau pengecekan *rolling window* berdasarkan `KodeItem` dan `REF#`.
-* Jika suatu `REF#` muncul tepat $3$ kali secara berurutan pada item yang sama:
-  $$\text{Count}(\texttt{REF\#}_i) = 3 \implies \texttt{Void} = \texttt{True}$$
-* Pada tahap pratinjau antarmuka (`Halaman Tambah Data`), baris dengan `Void == True` dirender menggunakan latar belakang kuning dan teks tercoret (*strikethrough*).
-* Pada tahap agregasi OLAP dan *K-Means*, baris dengan `Void == True` dikecualikan (`WHERE Void = False`).
-
-#### B. Aturan Pemetaan dan Kalkulasi 7 Kode Transaksi (`KF-04`, `BBT-18`)
-Setiap baris transaksi dipetakan ke tabel fakta target dan jenis pergerakan berdasarkan nilai kolom `KODE`:
-
-| Kode Transaksi | Makna Operasional | Jenis Pergerakan (`Gambar 7.5`) | Tabel Target & Aturan Kalkulasi Teknis |
-| :---: | :--- | :---: | :--- |
-| **`OPN`** | Stok pembuka awal periode | `'Buka'` | Masuk ke `Fact_Stok`. Nilai diambil dari saldo awal/masuk; berkontribusi pada atribut `StokBuka`. |
-| **`SALDO`** | Baris saldo rekonsiliasi | `'Rekonsiliasi'` | **Hanya digunakan sebagai acuan rekonsiliasi** validasi kesesuaian `QTY` berjalan (`KF-04`, `BBT-18`); tidak dijumlahkan sebagai mutasi masuk maupun keluar. |
-| **`SALE`** | Penjualan ritel kasir | `'Keluar'` | Masuk ke `Fact_Penjualan`. Kolom `KELUAR` mengurangi `QTY` dan dicatat sebagai `JumlahTerjual`; kolom `HARGA` adalah harga jual satuan. |
-| **`TRF+`** | Transfer stok masuk | `'Masuk'` | Masuk ke `Fact_Stok`. Kolom `MASUK` menambah `QTY`; kolom `HARGA` adalah harga beli/modal saat itu. |
-| **`TRF-`** | Transfer stok keluar ke gudang lain | `'Keluar'` | Masuk ke `Fact_Stok`. Kolom `KELUAR` mengurangi `QTY`; kolom `HARGA` adalah harga beli/modal saat itu. |
-| **`ADJ+`** | Penyesuaian stok positif manual | `'Masuk'` | Masuk ke `Fact_Stok`. Kolom `MASUK` menambah `QTY`; kolom `HARGA` adalah harga beli/modal saat itu. |
-| **`ADJ-`** | Penyesuaian stok negatif manual | `'Keluar'` | Masuk ke `Fact_Stok`. Kolom `KELUAR` mengurangi `QTY`; dicatat pada komponen keluar/penyesuaian. |
-
-#### C. Aturan Penanganan Stok Negatif (`QTY < 0`) dan Item Non-Master
-1. **Stok Negatif (`KF-07`)**: Baris transaksi dengan $\texttt{QTY} < 0$ **tidak** dibuang dan tidak menghentikan proses ETL. Nilai tersebut tetap dimuat ke basis data untuk memicu peringatan *banner* merah pada antarmuka serta dihitung dalam metrik `StockoutDays` ($\texttt{QTY} \le 0$).
-2. **Item Terhapus dari *Master Data* (Subbab 7.2)**: Item yang tidak memiliki atribut nama dan kategori ($4.813$ item) ditandai dengan `IsMasterDeleted = TRUE`. Item ini tidak diperkaya secara otomatis dan **dikecualikan dari proses segmentasi stok** pada tahap *Data Cleaning* *K-Means*.
+### 4.3. Tahap 5–6: Transformasi, *Enrichment*, dan *Bulk Load* Atomik
+1. **Normalisasi 13 Kategori Barang**: Memetakan kode varian (`PAN2 -> Pangan`, `RUP2 -> Rupa-rupa`, `SAN2 -> Sandang`, `LIS2 -> Alat Listrik`, `TUL2 -> Alat Tulis`, beserta 13 kode induk lainnya).
+2. **Penanganan Item Dihapus**: Item dengan `StatusDihapus = True` (`4.813` item) diisi label `"Tidak Diketahui"` pada `NamaProduk`, `Kategori`, dan `Satuan`.
+3. **Rekonsiliasi `SALDO` (`KF-04`, `BBT-18`)**: Baris berkode `SALDO` dipisahkan (tidak dimuat ke `Fact_Stok`), lalu dibandingkan terhadap `QTY` transaksi terakhir masing-masing item untuk menghasilkan laporan rekonsiliasi.
+4. **Lookup Harga Beli (*Last Cost*) & Prakalkulasi (Vectorized `pandas`)**:
+   * Data diurutkan per `(KODE_ITEM, Tanggal, NO_URUT)`.
+   * `HargaBeliSatuan` diambil dari `HARGA` transaksi `TRF+` terakhir sebelum tanggal `SALE` (dengan fallback `OPN`/`ADJ+` jika belum ada `TRF+`, lalu `HARGA` transaksi jika belum ada riwayat modal).
+   * Prakalkulasi pada `Fact_Penjualan`:
+     $$\text{TotalHargaJual} = \text{JumlahTerjual} \times \text{HargaJualSatuan}$$
+     $$\text{LabaKotor} = (\text{HargaJualSatuan} - \text{HargaBeliSatuan}) \times \text{JumlahTerjual}$$
+5. **Pemuatan Atomik & Cepat**: Menggunakan `psycopg2.extras.execute_values` (`page_size=5000`) untuk `Dim_Waktu`, `Dim_Produk` (SCD Tipe 2), `Fact_Penjualan`, dan `Fact_Stok` dalam satu transaksi PostgreSQL dengan *rollback* otomatis jika gagal. Setelah ETL berhasil, *pipeline* otomatis memicu tahap segmentasi *K-Means* (Gambar 3.1).
 
 ---
 
-## 5. Spesifikasi Mesin Analitik OLAP (*Online Analytical Processing*)
+## 5. Spesifikasi Mesin Analitik OLAP (Subbab 3.2.6, Tabel 3.7)
 
-Berdasarkan Subbab 6.1.6 dan Batasan Masalah poin (b), analisis OLAP mencakup tiga dimensi utama (**Waktu**, **Produk**, dan **Pembelian / Jenis Transaksi**) yang dieksekusi di atas PostgreSQL dengan waktu respons $< 5$ detik (`KNF-01`, `BBT-20`).
+Kueri OLAP dijalankan di sisi *server* atas *conformed dimensions* **`Dim_Waktu`** (`Tahun -> Bulan -> Tanggal`, kuartal diturunkan dari `Bulan`) dan **`Dim_Produk`** (`Kategori -> NamaProduk`) terhadap `Fact_Penjualan`.
 
-### 5.1. Operasi Multidimensional OLAP
-1. **Operasi *Slice***:
-   * Memilih satu nilai tetap pada satu dimensi untuk memotong kubus data, misalnya memilih satu `Tahun = 2024` atau satu `Kategori = 'Beras'`.
-2. **Operasi *Dice***:
-   * Memilih sub-kubus dengan menerapkan filter pada dua atau lebih dimensi secara bersamaan, misalnya:
-     $$\text{Filter: } (\texttt{Dim\_Waktu.Bulan} \in [1, 6]) \land (\texttt{Dim\_Waktu.Tahun} = 2024) \land (\texttt{Dim\_Produk.Kategori} \in \{\text{'Beras'}, \text{'Minyak Goreng'}\})$$
-3. **Operasi *Drill-Down* dan *Roll-Up***:
-   * Navigasi agregasi dari tingkat tahunan $\leftrightarrow$ bulanan $\leftrightarrow$ harian, serta dari tingkat kategori barang ($13$ kategori) $\leftrightarrow$ item produk individual.
+### 5.1. Tiga Aturan Logika Global
+1. **Eksklusi *Void***: `WHERE f."Void" = FALSE`.
+2. **Eksklusi Item Tanpa Master Data**: `WHERE p."StatusDihapus" = FALSE` pada pemeringkatan produk dan perbandingan antarkategori.
+3. **Parameterisasi Dinamis**: Seluruh filter `tahun`, `bulan`, multi-`kategori` (13 kategori), dan `search` diteruskan sebagai parameterized SQL (`$1, $2, ...`) untuk mencegah SQL Injection dan mendukung seluruh operasi OLAP (*Roll-up*, *Drill-down*, *Slice*, *Dice*).
 
-### 5.2. Spesifikasi Kueri Analitik Utama pada Dashboard Penjualan
-* **5 Barang Terlaris (*Top 5 Best-Selling Items*)**:
-  Mengurutkan produk aktif (`Void = FALSE`, `IsMasterDeleted = FALSE`) berdasarkan $\sum \texttt{JumlahTerjual}$ secara *descending* (`ORDER BY SUM(JumlahTerjual) DESC LIMIT 5`).
-* **5 Barang Tidak Laku (*Bottom 5 Least-Selling Items*)**:
-  Mengurutkan produk aktif berdasarkan $\sum \texttt{JumlahTerjual}$ terendah (`ORDER BY SUM(JumlahTerjual) ASC LIMIT 5`).
-* **5 Barang Teruntung (*Top 5 Most Profitable Items*)**:
-  Mengurutkan produk berdasarkan akumulasi margin keuntungan ($\sum (\texttt{HargaJualSatuan} - \texttt{HargaModalRataRata}) \times \texttt{JumlahTerjual}$) tertinggi (`DESC LIMIT 5`).
+### 5.2. Pemetaan Operasi OLAP
+
+| Operasi | Hierarki / Dimensi | Komponen Visualisasi | Measures |
+| :--- | :--- | :--- | :--- |
+| **Roll-up** | `Tanggal -> Bulan -> Tahun`; `NamaProduk -> Kategori` | Grafik garis `Tren Penjualan per Bulan` & grafik batang horizontal `Penjualan per Kategori` | `SUM(TotalHargaJual)`, `SUM(JumlahTerjual)`, `SUM(LabaKotor)` |
+| **Drill-down** | `Kategori -> NamaProduk`; `Bulan -> Tanggal` | Kartu `5 Barang Terlaris`, `5 Barang Tidak Laku`, `5 Barang Teruntung`, dan tabel `Data Transaksi Penjualan` | `SUM(JumlahTerjual)`, `SUM(LabaKotor)`, rincian `HargaJualSatuan`, `TotalHargaJual` |
+| **Slice** | Satu nilai dimensi (`Bulan`/`Tahun` atau 1 `Kategori`) | Kartu KPI bulanan Beranda & pembaruan seluruh visualisasi Penjualan | `SUM(JumlahTerjual)`, `SUM(TotalHargaJual)`, `SUM(LabaKotor)` |
+| **Dice** | Kombinasi `Dim_Waktu` + multi-`Dim_Produk.Kategori` | Grafik batang berkelompok `Perbandingan Penjualan per Kategori` (3 bulan terakhir; default Top 5 kategori / sesuai filter) & tabel transaksi | `SUM(TotalHargaJual)`, `SUM(JumlahTerjual)`, `SUM(LabaKotor)` |
 
 ---
 
-## 6. Spesifikasi Algoritma Segmentasi Stok (*K-Means Clustering*)
+## 6. Spesifikasi Segmentasi Stok *K-Means Clustering* (Subbab 3.2.7 & 3.3.1)
 
-Berdasarkan Subbab 6.1.7 dan 7.3.4 (Gambar 7.4, 7.5, 7.6, dan 7.7), berikut adalah spesifikasi teknis dari *pipeline* segmentasi stok barang.
+### 6.1. Agregasi Lintas Fakta — 5 Fitur per Item per Tahun (Tabel 3.8)
+Satu titik data = satu item aktif per tahun kalender (`Dim_Produk` dengan `Aktif = TRUE`).
 
-### 6.1. Alur *Cross-Fact Query* dan Agregasi per Item per Tahun (Gambar 7.5)
-Satu *data point* didefinisikan sebagai **satu item (produk) per tahun**. Data diambil dari `Fact_Stok` dan `Fact_Penjualan` yang di-*join* melalui *conformed dimensions* `Dim_Waktu` dan `Dim_Produk` untuk membentuk tabel `segmentasi_stok` dengan formula agregasi berikut:
-1. **`StokBuka`**:
-   $$\text{StokBuka}_i = \sum (\texttt{Fact\_Stok.Jumlah}) \quad \text{di mana } \texttt{JenisPergerakan} = \text{'Buka'} \text{ (kode } \texttt{OPN}\text{)}$$
-2. **`StokMasuk`**:
-   $$\text{StokMasuk}_i = \sum (\texttt{Fact\_Stok.Jumlah}) \quad \text{di mana } \texttt{JenisPergerakan} = \text{'Masuk'} \text{ (kode } \texttt{TRF+}, \texttt{ADJ+}\text{)}$$
-3. **`StokKeluar`**:
-   $$\text{StokKeluar}_i = \sum_{\substack{\texttt{JenisPergerakan}=\text{'Keluar'} \\ (\texttt{TRF-}, \texttt{ADJ-})}} (\texttt{Fact\_Stok.Jumlah}) + \sum_{\substack{\texttt{Void}=\texttt{False} \\ (\texttt{SALE})}} (\texttt{Fact\_Penjualan.JumlahTerjual})$$
-4. **`StokTutup`**:
-   Nilai saldo penutup akhir tahun dari transaksi valid terakhir item $i$ pada periode tahun berjalan.
-5. **`StockoutDays`** (*Lama Hari Stok Kosong*):
-   $$\text{StockoutDays}_i = \text{COUNT}(\text{hari dalam setahun di mana } \texttt{QTY}_{i, \text{hari}} \le 0)$$
+| No | Fitur | Rumus Agregasi | Peran |
+| :-: | :--- | :--- | :--- |
+| 1 | **`StokBuka`** | $\sum \texttt{Fact\_Stok.Jumlah}$ untuk kode `OPN` | Posisi persediaan awal tahun |
+| 2 | **`StokMasuk`** | $\sum \texttt{Fact\_Stok.Jumlah}$ untuk kode `TRF+`, `ADJ+` | Volume pengisian ulang persediaan |
+| 3 | **`StokKeluar`** | $\sum \texttt{Fact\_Penjualan.JumlahTerjual (Void=FALSE)} + \sum \texttt{Fact\_Stok.Jumlah (TRF-, ADJ-)}$ | Intensitas perputaran & permintaan |
+| 4 | **`StokTutup`** | Nilai `QtyBerjalan` / `SaldoAkhir` pada transaksi non-void paling akhir periode berjalan | Sisa persediaan mengendap akhir periode |
+| 5 | **`StockoutDays`** | Jumlah hari kalender dalam periode tahun berjalan ketika posisi stok berjalan harian $\le 0$ (dihitung lintas `Fact_Stok` + `Fact_Penjualan` menggunakan *carry-forward* interval tanggal transaksi) | Menangkap bias kekosongan stok dan kesenjangan temporal $> 30$ hari |
 
-### 6.2. Tahap Pra-Pemrosesan Data Klasterisasi (Gambar 7.6)
-Sebelum masuk ke tahap normalisasi, data dari tabel `segmentasi_stok` wajib melewati tiga sub-tahap pra-pemrosesan:
-1. **Data Cleaning**:
-   * Menghapus duplikasi baris `IDProduk` pada tahun yang sama.
-   * Menangani nilai kosong (*handle missing values* / imputasi `0` pada komponen mutasi yang tidak memiliki transaksi).
-   * **Eksklusi Item Dihapus**: Memfilter keluar seluruh item dengan `IsMasterDeleted == TRUE` ($4.813$ item).
-   * **Eksklusi Item `QTY = 0`**: Memfilter keluar item tidak aktif yang memiliki seluruh pergerakan dan saldo bernilai $0$ sepanjang tahun.
-2. **Feature Selection**:
-   * Menetapkan vektor fitur berdimensi $m = 5$ untuk setiap item $x_i$:
-     $$\mathbf{x}_i = [\text{StokBuka}_i, \text{StokMasuk}_i, \text{StokKeluar}_i, \text{StokTutup}_i, \text{StockoutDays}_i]$$
-3. **Outlier Detection & Handling**:
-   * Mengidentifikasi nilai ekstrem (*outlier*) pada kelima fitur menggunakan pendekatan distribusi kuartil (*Interquartile Range* / IQR) dan melakukan *handling* (*capping*/*winsorizing*) agar nilai pencilan ekstrem tidak menarik posisi sentroid secara menyimpang.
-
-### 6.3. Normalisasi *Min-Max* (*Min-Max Normalization*)
-Karena *K-Means* menghitung jarak menggunakan *Euclidean Distance*, perbedaan rentang nilai antar-fitur (misalnya volume `StokKeluar` dalam ribuan unit dibanding `StockoutDays` dalam rentang $0\text{--}365$ hari) wajib dinormalisasi ke dalam rentang $[0, 1]$ menggunakan rumus *Min-Max Normalization*:
-
-$$x'_{ij} = \frac{x_{ij} - \min(\mathbf{x}_j)}{\max(\mathbf{x}_j) - \min(\mathbf{x}_j)}$$
-
-Di mana $x_{ij}$ adalah nilai asli item ke-$i$ pada atribut ke-$j$, dan $x'_{ij} \in [0, 1]$ adalah nilai ternormalisasi.
-
-### 6.4. Komputasi *Multi-Run K-Means Clustering* ($k = 3, \text{n\_init} = 10$)
-1. **Penetapan Jumlah Klaster ($k = 3$)**:
-   Berdasarkan landasan pengetahuan domain (*domain knowledge*) kerangka **FSN** (*Fast-Moving*, *Slow-Moving*, *Non-Moving*) (Sari dkk., 2026), jumlah klaster ditetapkan sebesar $k = 3$.
-2. **Skema *Multi-Run* (`n_init = 10`)**:
-   Algoritma *K-Means* dijalankan berulang sebanyak minimal $10$ kali (`n_init = 10` pada `sklearn.cluster.KMeans`) dengan inisialisasi pusat klaster (sentroid) awal yang berbeda untuk menguji kestabilan dan menghindari jebakan *local optima*.
-3. **Iterasi Pengelompokan dan Pembaruan Sentroid**:
-   * Hitung jarak *Euclidean* antara setiap vektor item ternormalisasi $\mathbf{x}'_i$ dengan masing-masing sentroid $\mathbf{c}_k$:
-     $$d(\mathbf{x}'_i, \mathbf{c}_k) = \sqrt{\sum_{j=1}^{5} (x'_{ij} - c_{kj})^2}$$
-   * Tempatkan setiap item ke klaster dengan jarak *Euclidean* terdekat.
-   * Perbarui posisi sentroid $\mathbf{c}_k$ dengan menghitung rata-rata (*mean*) seluruh anggota klaster $C_k$:
-     $$\mathbf{c}_k = \frac{1}{|C_k|} \sum_{\mathbf{x}'_i \in C_k} \mathbf{x}'_i$$
-   * Ulangi iterasi hingga tidak ada perubahan anggota klaster atau penurunan nilai objektif *Within-Cluster Sum of Squares* ($\text{WCSS}$) mencapai batas konvergensi:
-     $$\text{WCSS} = \sum_{k=1}^{3} \sum_{\mathbf{x}'_i \in C_k} \|\mathbf{x}'_i - \mathbf{c}_k\|^2$$
-4. **Pemetaan Label Klaster FSN (`BBT-21`)**:
-   Ketiga klaster yang terbentuk dipetakan secara otomatis ke label bisnis berdasarkan karakteristik nilai sentroidnya (khususnya `StokKeluar` dan perputaran stok):
-   * **Fast-Moving**: Klaster dengan nilai sentroid `StokKeluar` dan `StokMasuk` tertinggi.
-   * **Slow-Moving**: Klaster dengan tingkat pergerakan `StokKeluar` moderat/menengah.
-   * **Non-Moving**: Klaster dengan nilai sentroid `StokKeluar` terendah/mendekati nol dan rasio pengendapan stok tinggi.
-
-### 6.5. Metrik Evaluasi Validitas Internal Klaster
-Kualitas hasil pengelompokan dievaluasi menggunakan dua metrik validitas internal sesuai Batasan Masalah poin (e):
-1. **Silhouette Coefficient ($S$)**:
-   Mengukur seberapa dekat suatu item dengan klasterya sendiri ($a(i)$) dibandingkan dengan klaster tetangga terdekat ($b(i)$):
-   $$s(i) = \frac{b(i) - a(i)}{\max\{a(i), b(i)\}}, \quad S = \frac{1}{N} \sum_{i=1}^{N} s(i)$$
-   Nilai $S \in [-1, 1]$, di mana nilai mendekati $+1$ menunjukkan kohesi internal dan separasi antar-klaster yang semakin baik.
-2. **Davies-Bouldin Index ($\text{DBI}$)**:
-   Mengukur rasio rata-rata kemiripan antara setiap klaster $i$ dengan klaster yang paling mirip dengannya $j$ berdasarkan dispersi intra-klaster ($\sigma_i, \sigma_j$) dan jarak antar-sentroid ($d(\mathbf{c}_i, \mathbf{c}_j)$):
-   $$\text{DBI} = \frac{1}{k} \sum_{i=1}^{k} \max_{j \neq i} \left( \frac{\sigma_i + \sigma_j}{d(\mathbf{c}_i, \mathbf{c}_j)} \right)$$
-   Nilai $\text{DBI} \ge 0$, di mana nilai yang semakin kecil (mendekati $0$) menunjukkan kualitas klasterisasi yang semakin optimal.
+### 6.2. Pra-pemrosesan, Normalisasi, *Multi-Run K-Means*, dan Evaluasi (Manual NumPy merujuk `scikit-learn`)
+1. **Data Cleaning**: Hapus duplikasi per `(IDProduk, Tahun)`, imputasi nilai kosong menjadi `0`, kecualikan item `StatusDihapus = TRUE` (`4.813` item), dan kecualikan item pasif tanpa pergerakan (`StokBuka = 0`, `StokMasuk = 0`, `StokKeluar = 0`, `StokTutup = 0`).
+2. **Guard Kecukupan Data (Gambar 3.1)**: Jika jumlah item aktif hasil *cleaning* $< 3$, hentikan klasterisasi dan kembalikan status `"insufficient_data"` (data DW tetap tersimpan).
+3. **Outlier Detection & Handling (*Winsorizing* P1–P99)**: Tangani nilai ekstrem ritel yang *right-skewed* dengan membatasi nilai fitur pada rentang persentil ke-1 hingga ke-99 (`P1–P99`), terkalibrasi menghasilkan *Silhouette Coefficient* `0,5377` ($\ge 0{,}5$) dan DBI `0,7636` pada dataset aktual `217.036` baris (lebih optimal dibanding pemotongan IQR 1,5x yang menghasilkan `Silhouette = 0,3606`).
+4. **Min-Max Normalization (`MinMaxScaler` manual NumPy merujuk `sklearn.preprocessing.MinMaxScaler`)**:
+   $$x'_{ij} = \frac{x_{ij} - x_{j,\min}}{x_{j,\max} - x_{j,\min}} \in [0, 1]$$
+5. **Multi-Run K-Means (`KMeans` manual NumPy merujuk `sklearn.cluster.KMeans`: `k-means++`, Lloyd vectorized, `n_clusters=3`, `n_init=10`, `tol=1e-4`, `random_state=42`)**: Pilih konfigurasi dengan nilai *Within-Cluster Sum of Squares* (WCSS / `inertia_`) terendah dari 10 inisialisasi independen.
+6. **Pelabelan FSN Otomatis**: Urutkan 3 sentroid berdasarkan intensitas perputaran (`StokKeluar` naik): terendah = `Non-Moving`, menengah = `Slow-Moving`, tertinggi = `Fast-Moving`.
+7. **Evaluasi Validitas Internal (manual NumPy tervectorisasi merujuk `sklearn.metrics`)**:
+   * **Silhouette Coefficient** (`silhouette_score`, target global $\ge 0{,}5$; $> 0{,}7$ kuat).
+   * **Davies-Bouldin Index** (`davies_bouldin_score`, semakin mendekati $0$ semakin baik).
+8. **Persistensi**: Simpan hasil per item ke `segmentasi_stok` dan simpan metrik + sentroid 5 fitur (skala `0–1` & asli) ke `evaluasi_klaster` secara atomik.
 
 ---
 
-## 7. Spesifikasi API Routes Next.js (*Server-Side Endpoints*)
+## 7. Keamanan Sesi & Kontrak API Routes Next.js 16 (Subbab 3.2.3.b)
 
-Seluruh komunikasi antara antarmuka pengguna (*client-side*) dan PostgreSQL wajib melewati *endpoint* *API Routes* berikut (`KNF-02`):
+### 7.1. Mekanisme Autentikasi & Kedaluwarsa Sesi (`KF-06`, `KNF-02`, `KNF-03`, `BBT-03`)
+* **Signed Cookie (`ksu_session_token`)**: Format `<base64url(payload)>.<hmac_sha256_hex>` ditandatangani menggunakan `SESSION_SECRET` dan diverifikasi dengan `crypto.timingSafeEqual`. Atribut cookie: `httpOnly: true`, `sameSite: 'lax'`, `path: '/'`, `secure` pada production.
+* **Sliding Inactivity Timeout 30 Menit (`1800` detik)**: Payload menyimpan `lastActivity` (epoch ms). Setiap permintaan API/halaman yang valid memperbarui `lastActivity` dan cookie. Jika `Date.now() - lastActivity > 1800_000`, cookie dihapus dan API mengembalikan `401` `{ success: false, code: 'SESSION_EXPIRED', error: 'Sesi telah berakhir' }` sedangkan `src/proxy.ts` mengarahkan ke `/login?expired=1`.
+* **Isolasi Server-Side (`KNF-03`)**: Seluruh koneksi PostgreSQL (`src/lib/db.ts` dengan global singleton `Pool`) dan eksekusi subprocess Python (`src/lib/serviceRunner.ts` menunjuk ke `services/.venv`) hanya berjalan di sisi server.
 
-| Endpoint | Metode | Deskripsi Fungsional & Parameter | Kebutuhan Terkait |
-| :--- | :---: | :--- | :---: |
-| `/api/auth/login` | `POST` | Menerima payload `{ username, password }`, memvalidasi kredensial pengguna di PostgreSQL, dan mengembalikan token sesi *HTTP-only cookie* atau pesan `"Kredensial tidak valid"`. | `KF-01`, `BBT-01`, `BBT-02` |
-| `/api/auth/logout` | `POST` | Menghapus sesi aktif pengguna dan mengarahkan kembali ke halaman *Login*. | `KF-01` |
-| `/api/upload/preview` | `POST` | Menerima `multipart/form-data` berkas `.pdf`, memanggil modul `pdfplumber` untuk memvalidasi $7$ kolom wajib, mendeteksi baris *void*, dan mengembalikan JSON pratinjau data beserta status duplikasi dokumen. | `KF-03`, `BBT-04` s.d. `BBT-08` |
-| `/api/upload/commit` | `POST` | Menjalankan *pipeline* ETL `pandas` penuh ke dalam tabel *Galaxy Schema* PostgreSQL serta memicu pembaruan agregasi `segmentasi_stok` dan *K-Means Clustering*. | `KF-02`, `KF-04`, `BBT-18`, `BBT-19` |
-| `/api/dashboard/summary` | `GET` | Mengambil ringkasan metrik Halaman Beranda: daftar produk dengan stok negatif ($\texttt{QTY} < 0$), total penjualan bulanan, stok masuk/keluar bulanan, produk terlaris bulan ini, penjualan per kategori, dan distribusi proporsi $3$ klaster stok. | `KF-05`, `KF-06`, `KF-07` |
-| `/api/olap/sales` | `GET` | Menerima *query params* `?bulan=&tahun=&kategori=` untuk operasi *slice*, *dice*, dan *drill-down* pada `Fact_Penjualan`. Mengembalikan 5 Barang Terlaris, 5 Barang Tidak Laku, 5 Barang Teruntung, grafik tren penjualan, dan tabel transaksi penjualan. | `KF-05`, `KNF-01`, `BBT-20` |
-| `/api/clustering/stock` | `GET` | Menerima *query params* `?bulan=&tahun=&search=&klaster=` untuk mengambil hasil segmentasi *K-Means* (`Fast-Moving`, `Slow-Moving`, `Non-Moving`), koordinat sentroid, nilai *Silhouette Coefficient*, nilai DBI, dan tabel riwayat transaksi stok. | `KF-06`, `BBT-15`, `BBT-16`, `BBT-21` |
+### 7.2. Daftar Endpoint API Routes
 
----
+| Endpoint | Metode | Parameter / Payload | Respons Utama | Kebutuhan |
+| :--- | :---: | :--- | :--- | :---: |
+| `/api/auth/login` | `POST` | `{ username, password }` | Set signed cookie & `{ success, user }` atau `401` `"Kredensial tidak valid"` | `KF-06`, `BBT-01`, `BBT-02` |
+| `/api/auth/logout` | `POST` | — | Hapus cookie sesi & `{ success: true }` | `KF-06` |
+| `/api/auth/me` | `GET` | Cookie sesi | `{ success, user, expiresAt }` + refresh sliding timeout, atau `401` `"Sesi telah berakhir"` | `KNF-02`, `BBT-03` |
+| `/api/dashboard/summary` | `GET` | `?bulan=&tahun=` | `hasData`, `negativeStock`, 4 KPI bulanan (termasuk `totalLabaKotor` & `satuan` dinamis), `mom` (persentase *month-over-month*), `insights` (*rule-based*), `penjualanPerKategori` (13 kategori), `segmentasiStok` (FSN), `availableYears` | `KF-05`, `KF-07`, `KF-08`, `BBT-14` |
+| `/api/olap/sales` | `GET` | `?bulan=&tahun=&kategori=&search=&sortBy=&sortDir=&leastMode=&page=&pageSize=` | `hasData`, `marginSummary`, `insights`, `leastMode` (`sold` / `zero`), `top5Terlaris`, `top5TidakLaku`, `top5Teruntung` (dengan `satuan`), `trenPenjualan` (12 bln), `perbandinganKategori` (3 bln), `transaksi` berpaginasi & terurut server-side (termasuk `hargaBeliSatuan`), `categories` | `KF-07`, `KNF-01`, `BBT-09`–`BBT-12`, `BBT-20` |
+| `/api/clustering/stock` | `GET` | `?bulan=&tahun=&kategori=&klaster=&search=&negativeOnly=&sortBy=&sortDir=&detailSortBy=&detailSortDir=&detailPreset=&detailSearch=&detailPage=&detailPageSize=&page=&pageSize=` | `hasData`, `evaluasi` (`Silhouette`, `DBI`, `WCSS`, `isValid`), `actionableCounts`, `fsnRecommendations`, `insights`, `top5PerCluster`, `scatterPoints`, `sentroidNormalized`, `sentroidOriginal`, `detailKlaster` berpaginasi/terurut/preset (`all`, `fast_stockout`, `non_overstock`), `riwayatMutasi` berpaginasi & terurut server-side (termasuk `stokSebelum` dengan `NULLS LAST` untuk `OPN`) | `KF-05`, `KF-08`, `BBT-13`–`BBT-17`, `BBT-21` |
+| `/api/upload/preview` | `POST` | `multipart/form-data` (`files[]` tunggal / *batch*) | Validasi `.pdf`, cek deduplikasi, ekstraksi `pdfplumber`, return `batchId`, `files[]`, `missingColumns`, `voidCount`, `negativeQtyCount`, `previewRows` | `KF-01`, `KF-03`, `KF-05`, `BBT-04`–`BBT-08` |
+| `/api/upload/commit` | `POST` | `{ batchId }` | Jalankan ETL penuh + rekonsiliasi `SALDO` + auto-trigger *K-Means*, return ringkasan muat DW & evaluasi klaster | `KF-02`, `KF-04`, `KF-08`, `BBT-18`, `BBT-19`, `BBT-21` |
+| `/api/upload/history` | `GET` | `?sortBy=&sortDir=&page=&pageSize=` | Daftar `log_unggah_dokumen` (`namaFile`, `tanggalUnggah`, `cakupanKategori`, `status`, `jumlahBaris`) berpaginasi & terurut server-side | `KF-01`, `BBT-07` |
 
-## 8. Spesifikasi Komponen Antarmuka dan Aturan Render Visual
-
-Berdasarkan Subbab 7.3.6 (Gambar 7.15 dan halaman terkait), setiap halaman antarmuka memiliki spesifikasi teknis komponen sebagai berikut:
-
-1. **Halaman Login (`/login`)**:
-   * Komponen input teks `Username`, input `Kata Sandi` dengan fitur *toggle visibility* (ikon mata), tombol `Masuk`, dan komponen *alert* merah untuk menampilkan pesan `"Kredensial tidak valid"` (`BBT-02`).
-2. **Halaman Beranda (`/`)**:
-   * **Komponen *Alert Banner* Stok Negatif (`KF-07`)**: Dirender dengan latar warna merah (`#DC2626`) apabila kueri menemukan item dengan saldo terakhir $\texttt{QTY} < 0$, menampilkan jumlah dan nama produk secara eksplisit (contoh pada desain: *"2 produk saat ini memiliki stok di bawah nol: GULAKU PREMIUM 500G, SUNCO REF 1L"*).
-   * **4 Kartu KPI Utama**: `PENJUALAN PER BULAN`, `STOK MASUK PER BULAN`, `STOK KELUAR PER BULAN`, dan `PRODUK TERLARIS BULAN INI`.
-   * **Grafik Batang (*Bar Chart*)**: Visualisasi perbandingan `Penjualan per Kategori`.
-   * **Grafik Donat (*Donut Chart*)**: Visualisasi `Segmentasi Stok` yang memuat jumlah item dan persentase untuk masing-masing klaster: *Fast-Moving* (Hijau), *Slow-Moving* (Oranye), dan *Non-Moving* (Merah).
-3. **Halaman Penjualan (`/penjualan`)**:
-   * Komponen *dropdown filter* multidimensi (`Bulan`, `Tahun`, `Kategori`), visualisasi *chart* 5 Barang Terlaris, 5 Barang Tidak Laku, 5 Barang Teruntung, grafik tren penjualan bulanan, dan tabel rincian penjualan dengan *server-side pagination*.
-4. **Halaman Stok Barang (`/stok-barang`)**:
-   * Kartu metrik kualitas klaster (*Silhouette Coefficient* & *Davies-Bouldin Index*), visualisasi sebaran klaster & perbandingan nilai sentroid, serta tabel riwayat transaksi stok dengan fitur filter periode (`BBT-15`) dan *search bar* kata kunci nama produk (`BBT-16`).
-5. **Halaman Tambah Data (`/tambah-data`)**:
-   * Komponen *dropzone* unggah berkas `.pdf`, tabel pratinjau hasil ekstraksi yang memberi kelas CSS `bg-yellow-100 line-through` pada baris berstatus `Void == True` (`BBT-06`), tombol `Simpan ke Database` yang hanya aktif jika validasi 7 kolom lulus (`BBT-04`), dan tabel riwayat unggahan dokumen.
-
----
-
-## 9. Matriks Ketertelusuran Teknis dan Parameter Pengujian (*Testability Matrix*)
-
-Tabel berikut memetakan setiap spesifikasi teknis terhadap skenario pengujian *Black Box* (Tabel 7.7) serta target performa sistem:
-
-| ID Pengujian | Parameter Teknis yang Diverifikasi | Ambang Batas / Kriteria Lulus (*Pass Criteria*) |
-| :---: | :--- | :--- |
-| **BBT-01 & BBT-02** | Validasi autentikasi pengguna pada `/api/auth/login` | Kredensial valid mengaktifkan sesi dan membuka `/`; kredensial salah menampilkan `"Kredensial tidak valid"`. |
-| **BBT-04 & BBT-05** | Parser `pdfplumber` pada pengecekan 7 kolom wajib | File dengan 7 kolom lengkap mengaktifkan tombol simpan; file dengan kolom kurang menampilkan nama kolom yang tidak sesuai (`KF-03`). |
-| **BBT-06** | Deteksi pola 3 baris `REF#` berurutan yang sama | Baris transaksi *void* ditandai `Void = True` dan dirender dengan warna kuning + *strikethrough* pada pratinjau. |
-| **BBT-07** | Pengecekan *hash* / identitas dokumen pada database | Sistem menolak unggahan ulang dokumen yang sama dan mencegah duplikasi baris di `Fact_Stok` & `Fact_Penjualan`. |
-| **BBT-08** | Validasi ekstensi dokumen pada `/api/upload/preview` | File selain `.pdf` ditolak dengan pesan `"Format file tidak didukung. Gunakan file PDF"`. |
-| **BBT-15 & BBT-16** | Parameter filter SQL `WHERE Bulan = ? AND Tahun = ? AND NamaProduk ILIKE ?` | Tabel riwayat stok menyaring baris secara akurat sesuai kombinasi bulan, tahun, dan kata kunci produk. |
-| **BBT-18** | Pemetaan ketujuh kode transaksi (`OPN`, `SALDO`, `SALE`, `TRF+`, `TRF-`, `ADJ+`, `ADJ-`) | Seluruh kode diproses sesuai rumus mutasinya; `SALDO` hanya dipakai sebagai acuan rekonsiliasi (`KF-04`). |
-| **BBT-19** | *Throughput* *pipeline* ekstraksi & ETL (`pdfplumber` + `pandas` + *bulk insert* PostgreSQL) | Pemrosesan $\sim 217.000$ baris transaksi selesai dalam waktu $\le 15$ menit pada lingkungan pengembang lokal (`KF-02`). |
-| **BBT-20** | Waktu eksekusi kueri agregasi OLAP pada *Galaxy Schema* | Seluruh *endpoint* `/api/olap/*` dan *dashboard* merespons dalam waktu $< 5$ detik setelah data dimuat (`KNF-01`). |
-| **BBT-21** | Eksekusi `sklearn.cluster.KMeans(n_clusters=3, n_init=10)` pada tabel `segmentasi_stok` | Menghasilkan tepat $3$ klaster (*Fast-Moving*, *Slow-Moving*, *Non-Moving*) beserta nilai *Silhouette Coefficient* dan DBI. |
+### 7.3. Modul Utilitas *Server-Side Sorting* & *Rule-Based Insights* (*Read-Only*)
+* **`src/lib/sorting.ts`**: Menyediakan `resolveOrderBy()` berbasis *whitelist* statis per tabel agar parameter `sortBy`/`sortDir` dari pengguna tidak pernah masuk langsung ke klausa SQL `ORDER BY`, mendukung `NULLS LAST` (untuk `stokSebelum` pada kode `OPN`) serta *tie-breaker* deterministik demi stabilitas paginasi, plus helper *client-side* `getNextSort()` (klik kolom baru mulai `DESC`, klik ulang beralih ke `ASC`).
+* **`src/lib/insights.ts`**: Menyediakan fungsi murni deterministik (`buildDashboardInsights`, `buildSalesInsights`, `buildStockInsights`, `getFsnRecommendations`) yang menghitung narasi *insight* di sisi *server* tanpa menambah beban migrasi skema maupun operasi tulis pada *Data Warehouse*.
