@@ -14,13 +14,16 @@ CREATE TABLE IF NOT EXISTS "users" (
 
 -- Seeder akun pengguna default:
 -- Username: admin
--- Password: password123 (Hash bcrypt $2b$10$w8k2...)
+-- Password: password123 (Terverifikasi bcryptjs)
 -- Pengguna dapat mengubah kata sandi setelah inisialisasi lingkungan lokal.
 INSERT INTO "users" ("Username", "PasswordHash", "NamaLengkap", "Role")
 VALUES (
     'admin',
-    '$2b$10$epR3Y0pUqJ1e4e3d.vXoMeJ2d4G0pZ5z8cK5VjWl8OqL5mX4fFv2q',
-    'Admin KSU SIDI Mart',
+    '$2b$10$j8PzcvWkNVKhciXg0Hk/ZeOPUnar6zwuq7cYCHmGzXH3oEwQAEDVq',
+    'Staff KSU SIDI Mart',
     'Staff'
 )
-ON CONFLICT ("Username") DO NOTHING;
+ON CONFLICT ("Username") DO UPDATE
+SET "PasswordHash" = EXCLUDED."PasswordHash",
+    "NamaLengkap" = EXCLUDED."NamaLengkap",
+    "Role" = EXCLUDED."Role";
