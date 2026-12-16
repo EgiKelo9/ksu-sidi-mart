@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import {
   CartesianGrid,
-  Legend,
   ReferenceLine,
   ResponsiveContainer,
   Scatter,
@@ -14,6 +13,8 @@ import {
   ZAxis,
 } from 'recharts';
 import { ArrowRight } from 'lucide-react';
+import { ClusterShapeIcon } from '@/components/cards/ClusterBadge';
+import { CLUSTER_TOKENS } from '@/lib/designTokens';
 import { formatNumber } from '@/lib/formatters';
 import type { ScatterClusterPoint } from '@/types/clustering';
 
@@ -83,7 +84,6 @@ export function KMeansScatterPlot({ points, onOpenDetail }: KMeansScatterPlotPro
     const xs = points.map((p) => p.stokKeluar).sort((a, b) => a - b);
     const ys = points.map((p) => p.stokTutup).sort((a, b) => a - b);
 
-    // Fokus pada sebaran mayoritas (X: 0..P96, Y: P2..P97) agar outlier ekstrem tidak memampatkan skala
     const useFocusedBounds = points.length >= 20;
     const rawXMin = 0;
     const rawXMax = useFocusedBounds ? percentile(xs, 96) : xs[xs.length - 1];
@@ -144,32 +144,43 @@ export function KMeansScatterPlot({ points, onOpenDetail }: KMeansScatterPlotPro
   const nonPoints = visiblePoints.filter((p) => p.klaster === 'Non-Moving');
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col">
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div>
-          <h2 className="text-[15px] font-bold text-slate-900">
-            Sebaran Klaster K-Means
+    <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col justify-between h-full">
+      <div>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg leading-7 font-semibold text-[#0F172A]">
+            Sebaran Klaster (K-Means)
           </h2>
-          <p className="text-[12px] text-slate-500 mt-0.5">
-            {hiddenOutliers > 0
-              ? `Fokus mayoritas: ${formatNumber(visiblePoints.length)} dari ${formatNumber(points.length)} sampel (${formatNumber(hiddenOutliers)} outlier di luar skala)`
-              : `Sampel sebaran per barang per tahun (${formatNumber(points.length)} titik)`}
-          </p>
+          <button
+            type="button"
+            onClick={onOpenDetail}
+            className="inline-flex items-center gap-1 text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-xs"
+          >
+            <span>Detail Klaster</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5 mb-3">
+          <p className="text-xs leading-4 text-[#475569]">
+            Sumbu X: Stok Keluar (unit/thn), Sumbu Y: Stok Akhir
+            {hiddenOutliers > 0
+              ? ` · ${formatNumber(visiblePoints.length)}/${formatNumber(points.length)} sampel`
+              : ''}
+          </p>
+
           {canToggleFocus && (
             <div
-              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-medium"
+              className="inline-flex items-center rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] p-0.5 text-xs font-semibold shrink-0"
               role="group"
               aria-label="Mode skala scatter plot"
             >
               <button
                 type="button"
                 onClick={() => setScaleMode('focused')}
-                className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                   scaleMode === 'focused'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800'
+                    ? 'bg-white text-[#0F172A] shadow-2xs'
+                    : 'text-[#475569] hover:text-[#0F172A]'
                 }`}
               >
                 Fokus
@@ -177,114 +188,138 @@ export function KMeansScatterPlot({ points, onOpenDetail }: KMeansScatterPlotPro
               <button
                 type="button"
                 onClick={() => setScaleMode('full')}
-                className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                   scaleMode === 'full'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800'
+                    ? 'bg-white text-[#0F172A] shadow-2xs'
+                    : 'text-[#475569] hover:text-[#0F172A]'
                 }`}
               >
                 Semua
               </button>
             </div>
           )}
-          <button
-            type="button"
-            onClick={onOpenDetail}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer shrink-0"
-          >
-            <span>Detail Klaster</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
         </div>
       </div>
 
       {points.length === 0 ? (
-        <div className="h-[260px] flex items-center justify-center text-sm text-slate-400">
+        <div className="h-[250px] flex items-center justify-center text-sm text-[#475569]">
           Belum ada data sebaran klaster.
         </div>
       ) : (
-        <div className="w-full h-[260px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <ScatterChart margin={{ top: 10, right: 16, bottom: 20, left: 6 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-              <XAxis
-                type="number"
-                dataKey="stokKeluar"
-                name="Total Stok Keluar"
-                domain={xDomain}
-                ticks={xTicks}
-                allowDataOverflow
-                tickFormatter={(v) => formatNumber(Number(v))}
-                tick={{ fontSize: 11, fill: '#64748B' }}
-                axisLine={{ stroke: '#E2E8F0' }}
-                tickLine={false}
-                label={{
-                  value: 'Total Stok Keluar (StokKeluar)',
-                  position: 'insideBottom',
-                  offset: -10,
-                  style: { fontSize: 11, fill: '#475569', fontWeight: 500 },
-                }}
-              />
-              <YAxis
-                type="number"
-                dataKey="stokTutup"
-                name="Stok Penutup"
-                domain={yDomain}
-                ticks={yTicks}
-                allowDataOverflow
-                tickFormatter={(v) => formatNumber(Number(v))}
-                tick={{ fontSize: 11, fill: '#64748B' }}
-                axisLine={{ stroke: '#E2E8F0' }}
-                tickLine={false}
-                width={48}
-                label={{
-                  value: 'Stok Penutup',
-                  angle: -90,
-                  position: 'insideLeft',
-                  style: { fontSize: 11, fill: '#475569', fontWeight: 500, textAnchor: 'middle' },
-                }}
-              />
-              {yDomain[0] < 0 && yDomain[1] > 0 && (
-                <ReferenceLine y={0} stroke="#CBD5E1" strokeDasharray="4 4" />
-              )}
-              <ZAxis range={[22, 22]} />
-              <Tooltip
-                cursor={{ strokeDasharray: '3 3' }}
-                content={({ active, payload }) => {
-                  if (!active || !payload || payload.length === 0) return null;
-                  const p = payload[0].payload as ScatterClusterPoint;
-                  return (
-                    <div className="bg-white border border-slate-200 rounded-xl shadow-md px-3.5 py-2.5 text-xs space-y-0.5 max-w-[240px]">
-                      <p className="font-bold text-slate-900 truncate">{p.namaProduk}</p>
-                      <p className="text-slate-500">
-                        {p.kategori} &middot; <span className="font-semibold text-slate-700">{p.klaster}</span>
-                      </p>
-                      <p className="text-slate-600 pt-1">
-                        Stok Keluar: <span className="font-semibold text-slate-900">{formatNumber(p.stokKeluar)}</span>
-                      </p>
-                      <p className="text-slate-600">
-                        Stok Penutup: <span className="font-semibold text-slate-900">{formatNumber(p.stokTutup)}</span>
-                      </p>
-                      <p className="text-slate-600">
-                        Stockout Days: <span className="font-semibold text-slate-900">{formatNumber(p.stockoutDays)} hari</span>
-                      </p>
-                    </div>
-                  );
-                }}
-              />
-              <Legend
-                verticalAlign="bottom"
-                align="center"
-                iconType="circle"
-                iconSize={8}
-                wrapperStyle={{ fontSize: 11, paddingTop: 14 }}
-              />
-              <Scatter name="Fast-Moving" data={fastPoints} fill="#16A34A" fillOpacity={0.78} isAnimationActive={false} />
-              <Scatter name="Slow-Moving" data={slowPoints} fill="#D97706" fillOpacity={0.72} isAnimationActive={false} />
-              <Scatter name="Non-Moving" data={nonPoints} fill="#DC2626" fillOpacity={0.72} isAnimationActive={false} />
-            </ScatterChart>
-          </ResponsiveContainer>
-        </div>
+        <>
+          <div className="w-full h-[250px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <ScatterChart margin={{ top: 8, right: 16, bottom: 20, left: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis
+                  type="number"
+                  dataKey="stokKeluar"
+                  name="Stok Keluar"
+                  domain={xDomain}
+                  ticks={xTicks}
+                  allowDataOverflow
+                  tickFormatter={(v) => formatNumber(Number(v))}
+                  tick={{ fontSize: 12, fill: '#475569' }}
+                  axisLine={{ stroke: '#E2E8F0' }}
+                  tickLine={false}
+                  label={{
+                    value: 'Stok Keluar (unit/thn) →',
+                    position: 'insideBottomRight',
+                    offset: -10,
+                    style: { fontSize: 12, fill: '#475569', fontWeight: 500 },
+                  }}
+                />
+                <YAxis
+                  type="number"
+                  dataKey="stokTutup"
+                  name="Stok Akhir"
+                  domain={yDomain}
+                  ticks={yTicks}
+                  allowDataOverflow
+                  tickFormatter={(v) => formatNumber(Number(v))}
+                  tick={{ fontSize: 12, fill: '#475569' }}
+                  axisLine={{ stroke: '#E2E8F0' }}
+                  tickLine={false}
+                  width={48}
+                />
+                {yDomain[0] <= 0 && yDomain[1] >= 0 && (
+                  <ReferenceLine y={0} stroke="#DC2626" strokeDasharray="4 4" strokeWidth={1.5} />
+                )}
+                <ZAxis range={[28, 28]} />
+                <Tooltip
+                  cursor={{ strokeDasharray: '3 3' }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const p = payload[0].payload as ScatterClusterPoint;
+                    const token = CLUSTER_TOKENS[p.klaster];
+                    return (
+                      <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-md px-3.5 py-2.5 text-xs space-y-1 max-w-[260px]">
+                        <p className="font-semibold text-[#0F172A] truncate">{p.namaProduk}</p>
+                        <p className="inline-flex items-center gap-1.5 font-medium" style={{ color: token.text }}>
+                          <ClusterShapeIcon klaster={p.klaster} size={7} />
+                          <span>
+                            {p.klaster} · Kategori {p.kategori}
+                          </span>
+                        </p>
+                        <p className="text-[#475569] tabular-nums pt-0.5">
+                          Stok Keluar: <span className="font-semibold text-[#0F172A]">{formatNumber(p.stokKeluar)}</span> · Stok Akhir:{' '}
+                          <span className={`font-semibold ${p.stokTutup < 0 ? 'text-[#DC2626]' : 'text-[#0F172A]'}`}>
+                            {formatNumber(p.stokTutup)}
+                          </span>{' '}
+                          · Hari Kosong: <span className="font-semibold text-[#0F172A]">{formatNumber(p.stockoutDays)} hr</span>
+                        </p>
+                      </div>
+                    );
+                  }}
+                />
+                <Scatter
+                  name="Fast-Moving"
+                  data={fastPoints}
+                  fill={CLUSTER_TOKENS['Fast-Moving'].color}
+                  shape="circle"
+                  fillOpacity={0.82}
+                  isAnimationActive={false}
+                />
+                <Scatter
+                  name="Slow-Moving"
+                  data={slowPoints}
+                  fill={CLUSTER_TOKENS['Slow-Moving'].color}
+                  shape="triangle"
+                  fillOpacity={0.82}
+                  isAnimationActive={false}
+                />
+                <Scatter
+                  name="Non-Moving"
+                  data={nonPoints}
+                  fill={CLUSTER_TOKENS['Non-Moving'].color}
+                  shape="square"
+                  fillOpacity={0.82}
+                  isAnimationActive={false}
+                />
+              </ScatterChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Legenda Sistem 2 + Garis Batas Stok Akhir = 0 */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-xs text-[#475569]">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <ClusterShapeIcon klaster="Fast-Moving" size={8} />
+              <span>Fast-Moving</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <ClusterShapeIcon klaster="Slow-Moving" size={8} />
+              <span>Slow-Moving</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <ClusterShapeIcon klaster="Non-Moving" size={8} />
+              <span>Non-Moving</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-3.5 h-0.5 bg-[#DC2626] inline-block" aria-hidden="true" />
+              <span>Batas Stok Akhir = 0</span>
+            </span>
+          </div>
+        </>
       )}
     </div>
   );

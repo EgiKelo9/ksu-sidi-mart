@@ -7,15 +7,21 @@ interface PaginationProps {
   pageSize: number;
   total: number;
   itemLabel?: string;
+  pageSizeOptions?: number[];
   onPageChange: (nextPage: number) => void;
+  onPageSizeChange?: (nextPageSize: number) => void;
 }
+
+const DEFAULT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
 export function Pagination({
   page,
   pageSize,
   total,
   itemLabel = 'transaksi',
+  pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   onPageChange,
+  onPageSizeChange,
 }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -35,39 +41,60 @@ export function Pagination({
   }
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-slate-100 text-xs text-slate-500">
-      <p>
-        Menampilkan{' '}
-        <span className="font-medium text-slate-700">
-          {formatNumber(start)}–{formatNumber(end)}
-        </span>{' '}
-        dari <span className="font-medium text-slate-700">{formatNumber(total)}</span>{' '}
-        {itemLabel}
-      </p>
-      <div className="flex items-center gap-1.5">
+    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pt-4 border-t border-[#E2E8F0] text-sm text-[#475569]">
+      <div className="flex flex-wrap items-center gap-4">
+        <p className="tabular-nums text-sm text-[#475569]">
+          <span className="font-medium text-[#0F172A]">
+            {formatNumber(start)}–{formatNumber(end)}
+          </span>{' '}
+          dari <span className="font-medium text-[#0F172A]">{formatNumber(total)}</span>{' '}
+          {itemLabel}
+        </p>
+
+        {onPageSizeChange && (
+          <label className="inline-flex items-center gap-2 text-sm text-[#475569]">
+            <span>Baris per halaman:</span>
+            <select
+              aria-label="Baris per halaman"
+              value={pageSize}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              className="h-10 px-3 rounded-lg border border-[#64748B] bg-white text-sm font-medium text-[#0F172A] tabular-nums cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              {pageSizeOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           onClick={() => onPageChange(page - 1)}
           disabled={page <= 1}
-          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-medium"
+          className="h-10 px-3.5 rounded-lg border border-[#64748B] bg-white text-sm font-medium text-[#0F172A] hover:bg-slate-50 disabled:border-[#E2E8F0] disabled:text-slate-400 disabled:cursor-not-allowed cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
         >
           Sebelumnya
         </button>
 
         {pages.map((p, idx) =>
           p === 'ellipsis' ? (
-            <span key={`e-${idx}`} className="px-1.5 text-slate-400">
-              ...
+            <span key={`e-${idx}`} className="px-2 text-[#475569] select-none">
+              …
             </span>
           ) : (
             <button
               key={p}
               type="button"
               onClick={() => onPageChange(p)}
-              className={`min-w-[30px] h-[30px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              aria-current={p === page ? 'page' : undefined}
+              className={`min-w-[40px] h-10 px-2.5 rounded-lg text-sm font-semibold tabular-nums transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
                 p === page
                   ? 'bg-[#2563EB] text-white'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : 'border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-slate-50'
               }`}
             >
               {p}
@@ -79,7 +106,7 @@ export function Pagination({
           type="button"
           onClick={() => onPageChange(page + 1)}
           disabled={page >= totalPages}
-          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-medium"
+          className="h-10 px-3.5 rounded-lg border border-[#64748B] bg-white text-sm font-medium text-[#0F172A] hover:bg-slate-50 disabled:border-[#E2E8F0] disabled:text-slate-400 disabled:cursor-not-allowed cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
         >
           Berikutnya
         </button>

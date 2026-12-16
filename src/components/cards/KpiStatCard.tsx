@@ -1,20 +1,23 @@
 'use client';
 
+import { TrendingDown, TrendingUp } from 'lucide-react';
+
 interface KpiStatCardProps {
   label: string;
   value: string;
   subtext: string;
   secondaryText?: string;
+  secondaryEmphasized?: boolean;
   deltaLabel?: string | null;
-  deltaTone?: 'positive' | 'negative' | 'neutral';
-  tone?: 'default' | 'green' | 'red' | 'blue';
-  compactValue?: boolean;
+  deltaTone?: 'positive' | 'negative' | 'info' | 'neutral';
+  deltaDirection?: 'up' | 'down' | null;
 }
 
-const DELTA_TONE_CLASSES: Record<'positive' | 'negative' | 'neutral', string> = {
-  positive: 'bg-emerald-50 text-[#16A34A] border-emerald-200',
-  negative: 'bg-red-50 text-[#DC2626] border-red-200',
-  neutral: 'bg-amber-50 text-[#B45309] border-amber-200',
+const DELTA_TONE_CLASSES: Record<'positive' | 'negative' | 'info' | 'neutral', string> = {
+  positive: 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]',
+  negative: 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]',
+  info: 'bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]',
+  neutral: 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]',
 };
 
 export function KpiStatCard({
@@ -22,55 +25,56 @@ export function KpiStatCard({
   value,
   subtext,
   secondaryText,
+  secondaryEmphasized = false,
   deltaLabel,
-  deltaTone = 'neutral',
-  tone = 'default',
-  compactValue = false,
+  deltaTone = 'info',
+  deltaDirection = null,
 }: KpiStatCardProps) {
-  const toneClass =
-    tone === 'green'
-      ? 'text-[#16A34A]'
-      : tone === 'red'
-        ? 'text-[#DC2626]'
-        : tone === 'blue'
-          ? 'text-[#2563EB]'
-          : 'text-slate-900';
-
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between min-w-0">
+    <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col justify-between min-w-0 min-h-[162px]">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
           {label}
         </p>
-        <div className="mt-2.5 flex items-center flex-wrap gap-2">
+
+        <div className="mt-1.5 flex items-center flex-wrap gap-2">
           <p
             title={value}
-            className={`font-bold tracking-tight ${toneClass} ${
-              compactValue
-                ? 'text-[16px] leading-snug line-clamp-2'
-                : 'text-[28px] leading-none'
-            }`}
+            className="text-[28px] leading-[36px] font-bold tracking-tight text-[#0F172A] tabular-nums"
           >
             {value}
           </p>
+
           {deltaLabel && (
             <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${DELTA_TONE_CLASSES[deltaTone]}`}
+              className={`inline-flex items-center gap-1 h-[26px] px-2.5 rounded-full text-xs font-semibold border whitespace-nowrap tabular-nums ${DELTA_TONE_CLASSES[deltaTone]}`}
             >
-              {deltaLabel}
+              {deltaDirection === 'up' && (
+                <TrendingUp className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+              {deltaDirection === 'down' && (
+                <TrendingDown className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>{deltaLabel}</span>
             </span>
           )}
         </div>
+
         {secondaryText && (
           <p
             title={secondaryText}
-            className="text-xs font-medium text-slate-600 mt-1.5 truncate"
+            className={`text-sm leading-5 mt-1.5 tabular-nums truncate ${
+              secondaryEmphasized
+                ? 'font-medium text-[#0F172A]'
+                : 'font-normal text-[#475569]'
+            }`}
           >
             {secondaryText}
           </p>
         )}
       </div>
-      <p className="text-[12px] text-slate-400 mt-3 truncate">{subtext}</p>
+
+      <p className="text-xs leading-4 text-[#475569] mt-4 truncate">{subtext}</p>
     </div>
   );
 }

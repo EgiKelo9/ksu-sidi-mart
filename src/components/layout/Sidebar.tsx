@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
-  Box,
+  BarChart2,
+  Hexagon,
   Home,
   LogOut,
   Menu,
-  Plus,
-  ShoppingCart,
+  Upload,
   X,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
@@ -21,9 +21,9 @@ interface SidebarProps {
 
 const NAV_ITEMS = [
   { label: 'Beranda', href: '/', icon: Home },
-  { label: 'Penjualan', href: '/penjualan', icon: ShoppingCart },
-  { label: 'Stok Barang', href: '/stok-barang', icon: Box },
-  { label: 'Tambah Data', href: '/tambah-data', icon: Plus },
+  { label: 'Penjualan', href: '/penjualan', icon: BarChart2 },
+  { label: 'Stok Barang', href: '/stok-barang', icon: Hexagon },
+  { label: 'Tambah Data', href: '/tambah-data', icon: Upload },
 ];
 
 export function Sidebar({ userName, userRole }: SidebarProps) {
@@ -46,28 +46,28 @@ export function Sidebar({ userName, userRole }: SidebarProps) {
   }
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-slate-200 w-[248px]">
+    <div className="flex flex-col h-full bg-white border-r border-[#E2E8F0] w-[248px]">
       {/* Brand Header */}
-      <div className="flex items-center justify-between px-5 pt-6 pb-5">
+      <div className="flex items-center justify-between pl-5 pr-4 pt-5 pb-4">
         <Link
           href="/"
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-3 min-w-0"
+          className="flex items-center gap-3 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-lg"
         >
           <BrandLogo size="md" />
           <div className="min-w-0">
-            <p className="text-[14px] font-bold tracking-tight text-slate-900 leading-tight truncate">
+            <p className="text-sm font-bold tracking-tight text-[#0F172A] leading-tight truncate">
               KSU SIDI MART
             </p>
-            <p className="text-[10px] font-medium tracking-wider text-slate-500 uppercase mt-0.5 truncate">
-              BUSINESS INTELLIGENCE
+            <p className="text-xs font-normal text-[#475569] leading-tight mt-0.5 truncate">
+              Business Intelligence
             </p>
           </div>
         </Link>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+          className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#475569] hover:bg-slate-100 cursor-pointer"
           aria-label="Tutup navigasi"
         >
           <X className="w-5 h-5" />
@@ -75,7 +75,7 @@ export function Sidebar({ userName, userRole }: SidebarProps) {
       </div>
 
       {/* Navigation Links */}
-      <nav className="flex-1 px-3 py-2 space-y-1.5" aria-label="Navigasi Utama">
+      <nav className="flex-1 px-3 py-1 space-y-1" aria-label="Navigasi Utama">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive =
@@ -88,46 +88,51 @@ export function Sidebar({ userName, userRole }: SidebarProps) {
               key={item.href}
               href={item.href}
               onClick={() => setMobileOpen(false)}
-              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium transition-colors ${
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex items-center gap-3 h-11 px-3.5 rounded-lg text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
                 isActive
-                  ? 'bg-[#2563EB] text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  ? 'bg-[#EFF6FF] text-[#1D4ED8] font-semibold'
+                  : 'text-[#475569] font-medium hover:bg-[#F1F5F9] hover:text-[#0F172A]'
               }`}
             >
-              <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
+              <Icon
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  isActive ? 'text-[#2563EB]' : 'text-[#475569]'
+                }`}
+                aria-hidden="true"
+              />
               <span>{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      {/* User Profile & Logout Footer */}
-      <div className="p-4 border-t border-slate-200">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center text-[#2563EB] font-bold text-sm shrink-0">
-              {initial}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-slate-900 truncate leading-tight">
-                {userName}
-              </p>
-              <p className="text-[12px] text-slate-500 truncate mt-0.5">
-                {userRole}
-              </p>
-            </div>
+      {/* User Profile & Full-Width Outlined Logout Footer */}
+      <div className="p-4 space-y-3">
+        <div className="h-px w-full bg-[#E2E8F0]" />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-full bg-[#EFF6FF] flex items-center justify-center text-[#1D4ED8] font-semibold text-sm shrink-0">
+            {initial}
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            title="Keluar (Logout)"
-            aria-label="Keluar dari sistem"
-            className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[#0F172A] truncate leading-tight">
+              {userName}
+            </p>
+            <p className="text-xs text-[#475569] truncate mt-0.5 leading-tight">
+              {userRole === 'Staff' ? 'Staff Koperasi' : userRole}
+            </p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={loggingOut}
+          aria-label="Keluar dari sistem"
+          className="w-full h-10 inline-flex items-center justify-center gap-2 rounded-lg border border-[#64748B] bg-white text-sm font-medium text-[#0F172A] hover:bg-slate-50 hover:border-[#DC2626] hover:text-[#DC2626] transition-colors disabled:opacity-50 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+        >
+          <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{loggingOut ? 'Keluar...' : 'Keluar'}</span>
+        </button>
       </div>
     </div>
   );
@@ -135,15 +140,15 @@ export function Sidebar({ userName, userRole }: SidebarProps) {
   return (
     <>
       {/* Mobile Top Bar */}
-      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between bg-white border-b border-slate-200 px-4 py-3">
+      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between bg-white border-b border-[#E2E8F0] px-4 py-2.5">
         <div className="flex items-center gap-2.5">
           <BrandLogo size="sm" />
-          <span className="text-sm font-bold text-slate-900">KSU SIDI MART</span>
+          <span className="text-sm font-bold text-[#0F172A]">KSU SIDI MART</span>
         </div>
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+          className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#E2E8F0] text-[#475569] hover:bg-slate-50 cursor-pointer"
           aria-label="Buka menu navigasi"
         >
           <Menu className="w-5 h-5" />

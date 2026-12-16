@@ -1,12 +1,104 @@
 @import "tailwindcss";
 
 :root {
+  /* Surface & Canvas */
   --background: #F8FAFC;
   --foreground: #0F172A;
   --surface: #FFFFFF;
   --border: #E2E8F0;
   --primary: #2563EB;
   --primary-dark: #1D4ED8;
+
+  /* Figma Redesign Design Tokens */
+  --color-bg-canvas: #F8FAFC;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-subtle: #F1F5F9;
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #475569;
+  --color-text-link: #2563EB;
+  --color-text-on-primary: #FFFFFF;
+  --color-primary: #2563EB;
+  --color-primary-text: #1D4ED8;
+  --color-primary-subtle: #EFF6FF;
+  --color-border-card: #E2E8F0;
+  --color-border-divider: #E2E8F0;
+  --color-border-input: #64748B;
+  --radius-card: 12px;
+  --radius-input: 8px;
+  --radius-pill: 9999px;
+
+  /* Sistem 1 — Status Semantik (WCAG AA) */
+  --color-status-danger: #DC2626;
+  --color-status-danger-text: #991B1B;
+  --color-status-danger-bg: #FEF2F2;
+  --color-status-danger-border: #FECACA;
+  --color-status-warning: #D97706;
+  --color-status-warning-text: #92400E;
+  --color-status-warning-bg: #FFFBEB;
+  --color-status-warning-border: #FDE68A;
+  --color-status-success: #16A34A;
+  --color-status-success-text: #166534;
+  --color-status-success-bg: #F0FDF4;
+  --color-status-success-border: #BBF7D0;
+  --color-status-info: #2563EB;
+  --color-status-info-text: #1E40AF;
+  --color-status-info-bg: #EFF6FF;
+  --color-status-info-border: #BFDBFE;
+
+  /* Sistem 2 — Klaster FSN (Warna + Bentuk Terpisah) */
+  --color-cluster-fast: #0D9488;
+  --color-cluster-fast-text: #115E59;
+  --color-cluster-fast-bg: #F0FDFA;
+  --color-cluster-fast-border: #99F6E4;
+  --color-cluster-slow: #D97706;
+  --color-cluster-slow-text: #92400E;
+  --color-cluster-slow-bg: #FFFBEB;
+  --color-cluster-slow-border: #FDE68A;
+  --color-cluster-non: #7C3AED;
+  --color-cluster-non-text: #5B21B6;
+  --color-cluster-non-bg: #F5F3FF;
+  --color-cluster-non-border: #DDD6FE;
+
+  /* Sistem 3 — 13 Warna Kategorikal Tetap */
+  --color-cat-pangan: #1D4ED8;
+  --color-cat-pangan-text: #1E3A8A;
+  --color-cat-pangan-bg: #EFF6FF;
+  --color-cat-rupa-rupa: #0F766E;
+  --color-cat-rupa-rupa-text: #115E59;
+  --color-cat-rupa-rupa-bg: #F0FDFA;
+  --color-cat-air-mineral: #0369A1;
+  --color-cat-air-mineral-text: #0C4A6E;
+  --color-cat-air-mineral-bg: #F0F9FF;
+  --color-cat-rokok: #475569;
+  --color-cat-rokok-text: #1E293B;
+  --color-cat-rokok-bg: #F1F5F9;
+  --color-cat-beras: #A16207;
+  --color-cat-beras-text: #713F12;
+  --color-cat-beras-bg: #FEFCE8;
+  --color-cat-minyak-goreng: #B45309;
+  --color-cat-minyak-goreng-text: #78350F;
+  --color-cat-minyak-goreng-bg: #FFFBEB;
+  --color-cat-susu-bubuk: #0E7490;
+  --color-cat-susu-bubuk-text: #164E63;
+  --color-cat-susu-bubuk-bg: #ECFEFF;
+  --color-cat-es-krim: #BE185D;
+  --color-cat-es-krim-text: #831843;
+  --color-cat-es-krim-bg: #FDF2F8;
+  --color-cat-obat-obatan: #047857;
+  --color-cat-obat-obatan-text: #064E3B;
+  --color-cat-obat-obatan-bg: #ECFDF5;
+  --color-cat-alat-rumah-tangga: #C2410C;
+  --color-cat-alat-rumah-tangga-text: #7C2D12;
+  --color-cat-alat-rumah-tangga-bg: #FFF7ED;
+  --color-cat-sandang: #7E22CE;
+  --color-cat-sandang-text: #581C87;
+  --color-cat-sandang-bg: #FAF5FF;
+  --color-cat-alat-tulis: #4338CA;
+  --color-cat-alat-tulis-text: #312E81;
+  --color-cat-alat-tulis-bg: #EEF2FF;
+  --color-cat-alat-listrik: #4D7C0F;
+  --color-cat-alat-listrik-text: #365314;
+  --color-cat-alat-listrik-bg: #F7FEE7;
 }
 
 @theme inline {
@@ -17,8 +109,12 @@
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 ::-webkit-scrollbar {

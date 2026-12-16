@@ -33,17 +33,17 @@ export function SortableHeader<K extends string>({
     <th
       scope="col"
       aria-sort={ariaSort}
-      className={`${align === 'right' ? 'text-right' : 'text-left'} ${className}`}
+      className={`h-11 ${align === 'right' ? 'text-right' : 'text-left'} ${className}`}
     >
       <button
         type="button"
         onClick={() => onSort(columnKey)}
-        className={`group inline-flex items-center gap-1 uppercase tracking-wider font-semibold text-[11px] whitespace-nowrap cursor-pointer select-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-200 rounded-xs ${
+        className={`group inline-flex items-center gap-1 uppercase tracking-wide font-semibold text-xs whitespace-nowrap cursor-pointer select-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-xs ${
           align === 'right' ? 'justify-end ml-auto' : 'justify-start'
         } ${
           isActive
             ? 'text-[#2563EB]'
-            : 'text-slate-400 hover:text-slate-700'
+            : 'text-[#475569] hover:text-[#0F172A]'
         }`}
       >
         <span>{label}</span>
@@ -55,7 +55,7 @@ export function SortableHeader<K extends string>({
           )
         ) : (
           <ArrowUpDown
-            className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500 shrink-0 transition-colors"
+            className="w-3.5 h-3.5 text-[#475569] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 shrink-0 transition-opacity"
             aria-hidden="true"
           />
         )}

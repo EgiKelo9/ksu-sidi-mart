@@ -8,16 +8,16 @@ interface BrandLogoProps {
 
 const SIZE_CONFIG = {
   sm: {
-    container: 'w-8 h-8 rounded-lg p-1',
-    px: 24,
-  },
-  md: {
-    container: 'w-10 h-10 rounded-xl p-1',
+    container: 'w-8 h-8 rounded-lg',
     px: 32,
   },
+  md: {
+    container: 'w-9 h-9 rounded-lg',
+    px: 36,
+  },
   lg: {
-    container: 'w-14 h-14 rounded-2xl p-1.5',
-    px: 44,
+    container: 'w-14 h-14 rounded-xl',
+    px: 56,
   },
 } as const;
 
@@ -26,7 +26,7 @@ export function BrandLogo({ size = 'md' }: BrandLogoProps) {
 
   return (
     <div
-      className={`${cfg.container} bg-[#1D4ED8] flex items-center justify-center shadow-sm shrink-0 overflow-hidden`}
+      className={`${cfg.container} flex items-center justify-center shrink-0 overflow-hidden`}
     >
       <Image
         src="/logo.svg"
