@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiSession } from '@/lib/auth';
-import { query } from '@/lib/db';
+import { query, toIsoDateOnly } from '@/lib/db';
 import { computeMomDelta, MONTH_NAMES_ID } from '@/lib/formatters';
 import { buildDashboardInsights } from '@/lib/insights';
 import type { DashboardSummaryResponse } from '@/types/olap';
@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
           stokKeluarPct: null,
         },
         insights: [],
+        top1PerKategori: [],
         penjualanPerKategori: [],
         segmentasiStok: {
           totalItemAktif: 0,
@@ -93,9 +94,10 @@ export async function GET(request: NextRequest) {
       stockInKpiRes,
       stockOutPhysRes,
       topProductRes,
+      top1PerKategoriRes,
       categorySalesRes,
       evalRes,
-      fastNegRes,
+      fastStockoutRes,
       nonOverstockRes,
     ] = await Promise.all([
       query<{ TotalNegatif: string }>(
@@ -107,7 +109,7 @@ export async function GET(request: NextRequest) {
         NamaProduk: string;
         Kategori: string;
         SaldoTerkini: number;
-        TanggalTerakhir: Date;
+        TanggalTerakhir: string | Date;
       }>(
         `
         SELECT "IDProduk", "KodeProduk", "NamaProduk", "Kategori", "SaldoTerkini", "TanggalTerakhir"
@@ -190,6 +192,53 @@ export async function GET(request: NextRequest) {
       ),
       query<{
         Kategori: string;
+        IDProduk: number | null;
+        NamaProduk: string | null;
+        Satuan: string | null;
+        TotalQtyTerjual: string | null;
+        TotalPendapatan: string | null;
+      }>(
+        `
+        WITH ActiveCategories AS (
+          SELECT DISTINCT "Kategori"
+          FROM "Dim_Produk"
+          WHERE "Aktif" = TRUE AND "StatusDihapus" = FALSE AND "Kategori" <> 'Tidak Diketahui'
+        ),
+        RankedProducts AS (
+          SELECT
+            p."Kategori",
+            p."IDProduk",
+            p."NamaProduk",
+            p."Satuan",
+            SUM(f."JumlahTerjual") AS "TotalQtyTerjual",
+            SUM(f."TotalHargaJual") AS "TotalPendapatan",
+            ROW_NUMBER() OVER (
+              PARTITION BY p."Kategori"
+              ORDER BY SUM(f."TotalHargaJual") DESC, SUM(f."JumlahTerjual") DESC, p."NamaProduk" ASC
+            ) AS rn
+          FROM "Fact_Penjualan" f
+          JOIN "Dim_Waktu" w ON f."IDWaktu" = w."IDWaktu"
+          JOIN "Dim_Produk" p ON f."IDProduk" = p."IDProduk"
+          WHERE w."Tahun" = $1 AND w."Bulan" = $2
+            AND f."Void" = FALSE
+            AND p."StatusDihapus" = FALSE
+          GROUP BY p."Kategori", p."IDProduk", p."NamaProduk", p."Satuan"
+        )
+        SELECT
+          c."Kategori",
+          r."IDProduk",
+          r."NamaProduk",
+          r."Satuan",
+          r."TotalQtyTerjual"::TEXT AS "TotalQtyTerjual",
+          r."TotalPendapatan"::TEXT AS "TotalPendapatan"
+        FROM ActiveCategories c
+        LEFT JOIN RankedProducts r ON r."Kategori" = c."Kategori" AND r.rn = 1
+        ORDER BY r."TotalPendapatan" DESC NULLS LAST, c."Kategori" ASC;
+        `,
+        [activeTahun, activeBulan]
+      ),
+      query<{
+        Kategori: string;
         TotalTransaksi: string;
         TotalQtyTerjual: string;
         TotalPendapatan: string;
@@ -223,17 +272,15 @@ export async function GET(request: NextRequest) {
         `,
         [activeTahun]
       ),
-      query<{ NamaProduk: string; TotalFastNeg: string }>(
+      query<{ FastStockoutCount: string; FastStockoutAvgDays: string }>(
         `
         SELECT
-          v."NamaProduk",
-          COUNT(*) OVER()::TEXT AS "TotalFastNeg"
-        FROM "vw_stok_negatif_terkini" v
-        JOIN "segmentasi_stok" seg
-          ON seg."IDProduk" = v."IDProduk" AND seg."Tahun" = $1
-        WHERE seg."Klaster" = 'Fast-Moving'
-        ORDER BY v."SaldoTerkini" ASC, v."NamaProduk" ASC
-        LIMIT 2;
+          COUNT(*) FILTER (WHERE seg."Klaster" = 'Fast-Moving' AND seg."StockoutDays" > 30)::TEXT AS "FastStockoutCount",
+          COALESCE(AVG(seg."StockoutDays") FILTER (WHERE seg."Klaster" = 'Fast-Moving' AND seg."StockoutDays" > 30), 0)::TEXT AS "FastStockoutAvgDays"
+        FROM "segmentasi_stok" seg
+        JOIN "Dim_Produk" p ON seg."IDProduk" = p."IDProduk"
+        WHERE seg."Tahun" = $1
+          AND p."StatusDihapus" = FALSE;
         `,
         [activeTahun]
       ),
@@ -296,8 +343,17 @@ export async function GET(request: NextRequest) {
       totalLabaKotor: Number(r.TotalLabaKotor),
     }));
 
-    const fastNegCount = Number(fastNegRes.rows[0]?.TotalFastNeg || 0);
-    const fastNegSampleNames = fastNegRes.rows.map((r) => r.NamaProduk);
+    const top1PerKategori = top1PerKategoriRes.rows.map((r) => ({
+      kategori: r.Kategori,
+      idProduk: r.IDProduk !== null ? Number(r.IDProduk) : null,
+      namaProduk: r.NamaProduk,
+      satuan: r.Satuan,
+      totalQtyTerjual: r.TotalQtyTerjual !== null ? Number(r.TotalQtyTerjual) : null,
+      totalPendapatan: r.TotalPendapatan !== null ? Number(r.TotalPendapatan) : null,
+    }));
+
+    const fastStockoutCount = Number(fastStockoutRes.rows[0]?.FastStockoutCount || 0);
+    const fastStockoutAvgDays = Number(fastStockoutRes.rows[0]?.FastStockoutAvgDays || 0);
     const nonOverstockCount = Number(nonOverstockRes.rows[0]?.NonOverstockCount || 0);
     const nonOverstockUnits = Number(nonOverstockRes.rows[0]?.NonOverstockUnits || 0);
 
@@ -309,8 +365,8 @@ export async function GET(request: NextRequest) {
       totalLabaKotor: saleLabaKotor,
       pendapatanPct: mom.pendapatanPct,
       penjualanPerKategori,
-      fastNegCount,
-      fastNegSampleNames,
+      fastStockoutCount,
+      fastStockoutAvgDays,
       nonOverstockCount,
       nonOverstockUnits,
       totalClustered,
@@ -333,10 +389,7 @@ export async function GET(request: NextRequest) {
           namaProduk: r.NamaProduk,
           kategori: r.Kategori,
           saldoTerkini: Number(r.SaldoTerkini),
-          tanggalTerakhir:
-            r.TanggalTerakhir instanceof Date
-              ? r.TanggalTerakhir.toISOString().slice(0, 10)
-              : String(r.TanggalTerakhir),
+          tanggalTerakhir: toIsoDateOnly(r.TanggalTerakhir),
         })),
       },
       kpi: {
@@ -365,6 +418,7 @@ export async function GET(request: NextRequest) {
       },
       mom,
       insights,
+      top1PerKategori,
       penjualanPerKategori,
       segmentasiStok: {
         totalItemAktif: totalClustered,

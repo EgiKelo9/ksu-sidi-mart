@@ -35,11 +35,19 @@ export type UploadHistorySortKey =
   | 'namaFile'
   | 'tanggalUnggah'
   | 'cakupanKategori'
+  | 'jumlahBaris'
   | 'status';
 
-export type InsightTone = 'info' | 'positive' | 'warning' | 'danger';
+export type InsightTone = 'info' | 'positive' | 'warning' | 'danger' | 'violet';
 
 export type ClusterDetailPreset = 'all' | 'fast_stockout' | 'non_overstock';
+
+export type InsightActionType =
+  | 'href'
+  | 'preset'
+  | 'filterCategory'
+  | 'fallbackSales'
+  | 'scrollTrend';
 
 export interface InsightItem {
   id: string;
@@ -48,5 +56,7 @@ export interface InsightItem {
   description: string;
   actionLabel?: string;
   actionHref?: string;
-  actionPreset?: Exclude<ClusterDetailPreset, 'all'>;
+  actionPreset?: ClusterDetailPreset;
+  actionType?: InsightActionType;
+  actionPayload?: string;
 }

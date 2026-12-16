@@ -12,6 +12,7 @@ const UPLOAD_HISTORY_SORT_WHITELIST: Record<UploadHistorySortKey, SortColumnSpec
     tieBreaker: (dir) => `"IDLog" ${dir}`,
   },
   cakupanKategori: { expression: '"CakupanKategori"' },
+  jumlahBaris: { expression: '"JumlahBaris"' },
   status: { expression: '"Status"' },
 };
 
@@ -23,8 +24,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const sp = request.nextUrl.searchParams;
+    const search = (sp.get('search') || '').trim();
     const page = Math.max(1, Number.parseInt(sp.get('page') || '1', 10) || 1);
-    const pageSize = Math.min(50, Math.max(1, Number.parseInt(sp.get('pageSize') || '10', 10) || 10));
+    const pageSize = Math.min(100, Math.max(1, Number.parseInt(sp.get('pageSize') || '25', 10) || 25));
     const offset = (page - 1) * pageSize;
 
     const sort = resolveOrderBy(
@@ -35,8 +37,17 @@ export async function GET(request: NextRequest) {
       '"TanggalUnggah" DESC, "IDLog" DESC'
     );
 
+    const whereClause = search
+      ? 'WHERE ("NamaFile" ILIKE $1 OR "CakupanKategori" ILIKE $1)'
+      : '';
+    const filterParams = search ? [`%${search}%`] : [];
+    const pageParams = [...filterParams, pageSize, offset];
+
     const [countRes, rowsRes] = await Promise.all([
-      query<{ Total: string }>('SELECT COUNT(*)::TEXT AS "Total" FROM "log_unggah_dokumen";'),
+      query<{ Total: string }>(
+        `SELECT COUNT(*)::TEXT AS "Total" FROM "log_unggah_dokumen" ${whereClause};`,
+        filterParams
+      ),
       query<{
         IDLog: number;
         NamaFile: string;
@@ -53,10 +64,11 @@ export async function GET(request: NextRequest) {
           "IDLog", "NamaFile", "FileHash", "UkuranBytes"::TEXT AS "UkuranBytes",
           "JumlahBaris", "CakupanKategori", "TanggalUnggah", "Status", "Pesan"
         FROM "log_unggah_dokumen"
+        ${whereClause}
         ORDER BY ${sort.orderByClause}
-        LIMIT $1 OFFSET $2;
+        LIMIT $${filterParams.length + 1} OFFSET $${filterParams.length + 2};
         `,
-        [pageSize, offset]
+        pageParams
       ),
     ]);
 

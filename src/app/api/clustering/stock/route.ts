@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiSession } from '@/lib/auth';
-import { query } from '@/lib/db';
+import { query, toIsoDateOnly } from '@/lib/db';
 import { buildStockInsights, getFsnRecommendations } from '@/lib/insights';
 import { resolveOrderBy, type SortColumnSpec } from '@/lib/sorting';
 import type {
@@ -98,13 +98,14 @@ export async function GET(request: NextRequest) {
     const rawPreset = (sp.get('detailPreset') || 'all').trim();
     const search = (sp.get('search') || '').trim();
     const negativeOnly = sp.get('negativeOnly') === 'true';
+    const onlyDetail = sp.get('onlyDetail') === 'true';
 
     const page = Math.max(1, Number.parseInt(sp.get('page') || '1', 10) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number.parseInt(sp.get('pageSize') || '10', 10) || 10));
+    const pageSize = Math.min(100, Math.max(1, Number.parseInt(sp.get('pageSize') || '25', 10) || 25));
     const detailPage = Math.max(1, Number.parseInt(sp.get('detailPage') || '1', 10) || 1);
     const detailPageSize = Math.min(
       100,
-      Math.max(1, Number.parseInt(sp.get('detailPageSize') || '15', 10) || 15)
+      Math.max(1, Number.parseInt(sp.get('detailPageSize') || '25', 10) || 25)
     );
     const detailSearch = (sp.get('detailSearch') || '').trim();
 
@@ -140,6 +141,136 @@ export async function GET(request: NextRequest) {
             .filter(Boolean)
         : [];
 
+    // Fast path untuk Modal Detail (dibuka dari Beranda atau interaksi search/sort/paginasi di modal)
+    if (onlyDetail) {
+      let activeTahun = !Number.isNaN(reqTahun) ? reqTahun : 0;
+      if (!activeTahun) {
+        const latestYearRes = await query<{ Tahun: number }>(
+          'SELECT DISTINCT "Tahun" FROM "segmentasi_stok" ORDER BY "Tahun" DESC LIMIT 1;'
+        );
+        activeTahun = latestYearRes.rows[0] ? Number(latestYearRes.rows[0].Tahun) : 2024;
+      }
+
+      const segBaseConds: string[] = ['seg."Tahun" = $1', 'p."StatusDihapus" = FALSE'];
+      const segBaseParams: unknown[] = [activeTahun];
+      if (selectedCategories.length > 0) {
+        segBaseParams.push(selectedCategories);
+        segBaseConds.push(`p."Kategori" = ANY($${segBaseParams.length}::text[])`);
+      }
+      const segBaseWhere = segBaseConds.join(' AND ');
+
+      const scatterConds = [...segBaseConds];
+      const scatterParams = [...segBaseParams];
+      if (selectedKlaster) {
+        scatterParams.push(selectedKlaster);
+        scatterConds.push(`seg."Klaster" = $${scatterParams.length}`);
+      }
+
+      const detailConds =
+        detailPreset === 'fast_stockout'
+          ? [...segBaseConds, `seg."Klaster" = 'Fast-Moving'`, 'seg."StockoutDays" > 30']
+          : detailPreset === 'non_overstock'
+            ? [...segBaseConds, `seg."Klaster" = 'Non-Moving'`, 'seg."StokTutup" > 0']
+            : [...scatterConds];
+      const detailParams =
+        detailPreset === 'all' ? [...scatterParams] : [...segBaseParams];
+
+      if (detailSearch) {
+        detailParams.push(`%${detailSearch}%`);
+        detailConds.push(
+          `(p."NamaProduk" ILIKE $${detailParams.length} OR p."KodeProduk" ILIKE $${detailParams.length})`
+        );
+      }
+      const detailWhere = detailConds.join(' AND ');
+      const detailOffset = (detailPage - 1) * detailPageSize;
+      const detailPageParams = [...detailParams, detailPageSize, detailOffset];
+
+      const [countsRes, detailCountRes, detailRowsRes] = await Promise.all([
+        query<{
+          FastStockoutCount: string;
+          NonOverstockCount: string;
+          TotalScopedItems: string;
+          FastCount: string;
+          SlowCount: string;
+          NonCount: string;
+        }>(
+          `
+          SELECT
+            COUNT(*) FILTER (WHERE seg."Klaster" = 'Fast-Moving' AND seg."StockoutDays" > 30)::TEXT AS "FastStockoutCount",
+            COUNT(*) FILTER (WHERE seg."Klaster" = 'Non-Moving' AND seg."StokTutup" > 0)::TEXT AS "NonOverstockCount",
+            COUNT(*)::TEXT AS "TotalScopedItems",
+            COUNT(*) FILTER (WHERE seg."Klaster" = 'Fast-Moving')::TEXT AS "FastCount",
+            COUNT(*) FILTER (WHERE seg."Klaster" = 'Slow-Moving')::TEXT AS "SlowCount",
+            COUNT(*) FILTER (WHERE seg."Klaster" = 'Non-Moving')::TEXT AS "NonCount"
+          FROM "segmentasi_stok" seg
+          JOIN "Dim_Produk" p ON seg."IDProduk" = p."IDProduk"
+          WHERE ${segBaseWhere};
+          `,
+          segBaseParams
+        ),
+        query<{ Total: string }>(
+          `
+          SELECT COUNT(*)::TEXT AS "Total"
+          FROM "segmentasi_stok" seg
+          JOIN "Dim_Produk" p ON seg."IDProduk" = p."IDProduk"
+          WHERE ${detailWhere};
+          `,
+          detailParams
+        ),
+        query<SegDbRow>(
+          `
+          SELECT
+            seg."IDSegmentasi", seg."IDProduk", p."KodeProduk", p."NamaProduk", p."Kategori", p."Satuan",
+            seg."Tahun", seg."StokBuka", seg."StokMasuk", seg."StokKeluar", seg."StokTutup", seg."StockoutDays", seg."Klaster"
+          FROM "segmentasi_stok" seg
+          JOIN "Dim_Produk" p ON seg."IDProduk" = p."IDProduk"
+          WHERE ${detailWhere}
+          ORDER BY ${detailSort.orderByClause}
+          LIMIT $${detailParams.length + 1} OFFSET $${detailParams.length + 2};
+          `,
+          detailPageParams
+        ),
+      ]);
+
+      const cRow = countsRes.rows[0];
+      const totalScoped = Number(cRow?.TotalScopedItems || 0);
+      const detailPayload: ClusteringStockResponse = {
+        success: true,
+        hasData: totalScoped > 0,
+        periode: { bulan: 0, tahun: activeTahun },
+        availableYears: [activeTahun],
+        categories: [],
+        evaluasi: null,
+        actionableCounts: {
+          allScopedItems: totalScoped,
+          fastStockoutCount: Number(cRow?.FastStockoutCount || 0),
+          nonOverstockCount: Number(cRow?.NonOverstockCount || 0),
+          clusterCounts: {
+            fastMoving: Number(cRow?.FastCount || 0),
+            slowMoving: Number(cRow?.SlowCount || 0),
+            nonMoving: Number(cRow?.NonCount || 0),
+          },
+        },
+        fsnRecommendations: [],
+        insights: [],
+        sentroidNormalized: [],
+        sentroidOriginal: [],
+        top5FastMoving: [],
+        top5SlowMoving: [],
+        top5NonMoving: [],
+        scatterPoints: [],
+        detailKlaster: {
+          data: detailRowsRes.rows.map(mapSegRow),
+          total: Number(detailCountRes.rows[0]?.Total || 0),
+          page: detailPage,
+          pageSize: detailPageSize,
+        },
+        riwayatMutasi: { data: [], total: 0, page: 1, pageSize },
+      };
+
+      return guard.withRefreshedCookie(NextResponse.json(detailPayload));
+    }
+
     const [yearsRes, catsRes] = await Promise.all([
       query<{ Tahun: number }>(
         `
@@ -172,6 +303,11 @@ export async function GET(request: NextRequest) {
           allScopedItems: 0,
           fastStockoutCount: 0,
           nonOverstockCount: 0,
+          clusterCounts: {
+            fastMoving: 0,
+            slowMoving: 0,
+            nonMoving: 0,
+          },
         },
         fsnRecommendations: getFsnRecommendations(),
         insights: [],
@@ -374,6 +510,9 @@ export async function GET(request: NextRequest) {
         NonOverstockCount: string;
         NonOverstockUnits: string;
         TotalScopedItems: string;
+        FastCount: string;
+        SlowCount: string;
+        NonCount: string;
       }>(
         `
         SELECT
@@ -381,7 +520,10 @@ export async function GET(request: NextRequest) {
           COALESCE(AVG(seg."StockoutDays") FILTER (WHERE seg."Klaster" = 'Fast-Moving' AND seg."StockoutDays" > 30), 0)::TEXT AS "FastStockoutAvgDays",
           COUNT(*) FILTER (WHERE seg."Klaster" = 'Non-Moving' AND seg."StokTutup" > 0)::TEXT AS "NonOverstockCount",
           COALESCE(SUM(seg."StokTutup") FILTER (WHERE seg."Klaster" = 'Non-Moving' AND seg."StokTutup" > 0), 0)::TEXT AS "NonOverstockUnits",
-          COUNT(*)::TEXT AS "TotalScopedItems"
+          COUNT(*)::TEXT AS "TotalScopedItems",
+          COUNT(*) FILTER (WHERE seg."Klaster" = 'Fast-Moving')::TEXT AS "FastCount",
+          COUNT(*) FILTER (WHERE seg."Klaster" = 'Slow-Moving')::TEXT AS "SlowCount",
+          COUNT(*) FILTER (WHERE seg."Klaster" = 'Non-Moving')::TEXT AS "NonCount"
         FROM "segmentasi_stok" seg
         JOIN "Dim_Produk" p ON seg."IDProduk" = p."IDProduk"
         WHERE ${segBaseWhere};
@@ -422,7 +564,7 @@ export async function GET(request: NextRequest) {
       ),
       query<{
         IDMutasi: string;
-        Tanggal: Date;
+        Tanggal: string | Date;
         NoReferensi: string;
         KodeProduk: string;
         NamaProduk: string;
@@ -475,6 +617,9 @@ export async function GET(request: NextRequest) {
     const nonOverstockCount = Number(insightRow?.NonOverstockCount || 0);
     const nonOverstockUnits = Number(insightRow?.NonOverstockUnits || 0);
     const totalScopedItems = Number(insightRow?.TotalScopedItems || 0);
+    const fastScopedCount = Number(insightRow?.FastCount || 0);
+    const slowScopedCount = Number(insightRow?.SlowCount || 0);
+    const nonScopedCount = Number(insightRow?.NonCount || 0);
 
     const insights = buildStockInsights({
       activeTahun,
@@ -521,6 +666,11 @@ export async function GET(request: NextRequest) {
         allScopedItems: totalScopedItems,
         fastStockoutCount,
         nonOverstockCount,
+        clusterCounts: {
+          fastMoving: fastScopedCount,
+          slowMoving: slowScopedCount,
+          nonMoving: nonScopedCount,
+        },
       },
       fsnRecommendations: getFsnRecommendations(),
       insights,
@@ -547,8 +697,7 @@ export async function GET(request: NextRequest) {
       riwayatMutasi: {
         data: histRowsRes.rows.map((r) => ({
           idMutasi: r.IDMutasi,
-          tanggal:
-            r.Tanggal instanceof Date ? r.Tanggal.toISOString().slice(0, 10) : String(r.Tanggal),
+          tanggal: toIsoDateOnly(r.Tanggal),
           noReferensi: r.NoReferensi,
           kodeProduk: r.KodeProduk,
           namaProduk: r.NamaProduk,

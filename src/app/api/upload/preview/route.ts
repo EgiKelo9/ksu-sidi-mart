@@ -4,7 +4,12 @@ import path from 'path';
 import { NextResponse } from 'next/server';
 import { requireApiSession } from '@/lib/auth';
 import { runServices } from '@/lib/serviceRunner';
-import type { PdfPreviewResponse, PdfPreviewRow, PreviewFileSummary } from '@/types/etl';
+import type {
+  PdfPreviewResponse,
+  PdfPreviewRow,
+  PreviewFileSummary,
+  PreviewItemGroup,
+} from '@/types/etl';
 
 const TEMP_ROOT = path.join(process.cwd(), 'storage', 'temp_uploads');
 
@@ -18,12 +23,16 @@ interface PythonPreviewResult {
   sampled_pages?: number;
   is_sampled?: boolean;
   total_rows?: number;
+  total_items?: number;
+  failed_count?: number;
   void_count?: number;
   negative_qty_count?: number;
   sample_item_label?: string;
   missing_columns?: string[];
   error?: string;
   preview_rows?: PdfPreviewRow[];
+  preview_items?: PreviewItemGroup[];
+  anomaly_rows?: PdfPreviewRow[];
 }
 
 function sanitizeFileName(rawName: string): string {
@@ -155,10 +164,14 @@ export async function POST(request: Request) {
       sampledPages: py.sampled_pages,
       isSampled: Boolean(py.is_sampled),
       totalRows: py.total_rows,
+      totalItems: py.total_items,
+      failedCount: py.failed_count ?? 0,
       voidCount: py.void_count,
       negativeQtyCount: py.negative_qty_count,
       sampleItemLabel: py.sample_item_label,
       previewRows: py.preview_rows || [],
+      previewItems: py.preview_items || [],
+      anomalyRows: py.anomaly_rows || [],
     };
 
     return guard.withRefreshedCookie(NextResponse.json(responsePayload));

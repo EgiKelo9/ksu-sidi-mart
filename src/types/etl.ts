@@ -15,6 +15,19 @@ export interface PdfPreviewRow {
   Void?: boolean;
 }
 
+export interface PreviewItemGroup {
+  key: string;
+  label: string;
+  kode_item: string;
+  nama_produk: string;
+  kategori: string;
+  satuan: string;
+  row_count: number;
+  void_count: number;
+  negative_qty_count: number;
+  rows: PdfPreviewRow[];
+}
+
 export interface PreviewFileSummary {
   file_name: string;
   file_hash: string;
@@ -26,6 +39,7 @@ export interface PreviewFileSummary {
   negative_qty_count: number;
   is_duplicate: boolean;
   duplicate_existing_name?: string | null;
+  duplicate_uploaded_at?: string | null;
 }
 
 export interface PdfPreviewResponse {
@@ -39,12 +53,16 @@ export interface PdfPreviewResponse {
   sampledPages?: number;
   isSampled?: boolean;
   totalRows?: number;
+  totalItems?: number;
+  failedCount?: number;
   voidCount?: number;
   negativeQtyCount?: number;
   sampleItemLabel?: string;
   missingColumns?: string[];
   error?: string;
   previewRows?: PdfPreviewRow[];
+  previewItems?: PreviewItemGroup[];
+  anomalyRows?: PdfPreviewRow[];
 }
 
 export interface UploadCommitResponse {

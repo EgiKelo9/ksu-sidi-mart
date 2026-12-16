@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiSession } from '@/lib/auth';
-import { query } from '@/lib/db';
+import { query, toIsoDateOnly } from '@/lib/db';
 import { MONTH_NAMES_ID, MONTH_SHORT_ID } from '@/lib/formatters';
 import { buildSalesInsights } from '@/lib/insights';
 import { resolveOrderBy, type SortColumnSpec } from '@/lib/sorting';
@@ -65,9 +65,10 @@ export async function GET(request: NextRequest) {
     const reqBulan = rawBulan !== null && rawBulan !== '' ? Number.parseInt(rawBulan, 10) : NaN;
     const rawKategori = (sp.get('kategori') || '').trim();
     const search = (sp.get('search') || '').trim();
+    const fallbackOnly = sp.get('fallbackOnly') === 'true';
     const leastMode: 'sold' | 'zero' = sp.get('leastMode') === 'zero' ? 'zero' : 'sold';
     const page = Math.max(1, Number.parseInt(sp.get('page') || '1', 10) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number.parseInt(sp.get('pageSize') || '10', 10) || 10));
+    const pageSize = Math.min(100, Math.max(1, Number.parseInt(sp.get('pageSize') || '25', 10) || 25));
 
     const txSort = resolveOrderBy(
       sp.get('sortBy'),
@@ -169,12 +170,12 @@ export async function GET(request: NextRequest) {
     }
     const sliceWhere = sliceConditions.join(' AND ');
 
-    // Parameter untuk leastMode === 'zero'
+    // Parameter untuk leastMode === 'zero' (Dim_Produk LEFT JOIN segmentasi_stok agar tetap bekerja bila klasterisasi belum ada)
     const zeroParams: unknown[] = [activeTahun];
     const zeroOuterConds: string[] = [
-      'seg."Tahun" = $1',
       'p."Aktif" = TRUE',
       'p."StatusDihapus" = FALSE',
+      `p."Kategori" <> 'Tidak Diketahui'`,
     ];
     if (selectedCategories.length > 0) {
       zeroParams.push(selectedCategories);
@@ -199,7 +200,7 @@ export async function GET(request: NextRequest) {
     }
     const trendWhere = trendConditions.join(' AND ');
 
-    // Rentang 3 bulan terakhir untuk Dice grafik Perbandingan Penjualan per Kategori
+    // Rentang 3 bulan terakhir untuk Dice grafik Tren 5 Kategori Teratas
     const anchorMonth = activeBulan > 0 ? activeBulan : latestBulanInYear;
     const startMonth3 = Math.max(1, anchorMonth - 2);
     const compMonths: number[] = [];
@@ -214,9 +215,12 @@ export async function GET(request: NextRequest) {
       compCatClause = `AND "Kategori" = ANY($${compParams.length}::text[])`;
     }
 
-    // Filter untuk tabel transaksi (Slice/Dice + Search)
+    // Filter untuk tabel transaksi (Slice/Dice + Search + Optional Fallback Only)
     const txConditions = [...sliceConditions];
     const txParams = [...sliceParams];
+    if (fallbackOnly) {
+      txConditions.push('(f."LabaKotor" = 0 AND f."HargaBeliSatuan" = f."HargaJualSatuan")');
+    }
     if (search) {
       txParams.push(`%${search}%`);
       txConditions.push(
@@ -237,8 +241,9 @@ export async function GET(request: NextRequest) {
               '0'::TEXT AS "TotalQtyTerjual",
               '0'::TEXT AS "TotalPendapatan",
               '0'::TEXT AS "TotalLabaKotor"
-            FROM "segmentasi_stok" seg
-            JOIN "Dim_Produk" p ON seg."IDProduk" = p."IDProduk"
+            FROM "Dim_Produk" p
+            LEFT JOIN "segmentasi_stok" seg
+              ON seg."IDProduk" = p."IDProduk" AND seg."Tahun" = $1
             WHERE ${zeroOuterConds.join(' AND ')}
               AND NOT EXISTS (
                 SELECT 1
@@ -249,7 +254,7 @@ export async function GET(request: NextRequest) {
                   AND w."Tahun" = $1
                   ${zeroMonthClause}
               )
-            ORDER BY seg."StokTutup" DESC, p."NamaProduk" ASC
+            ORDER BY COALESCE(seg."StokTutup", 0) DESC, p."NamaProduk" ASC
             LIMIT 5;
             `,
             zeroParams
@@ -320,6 +325,7 @@ export async function GET(request: NextRequest) {
       ),
       query<{
         Bulan: number;
+        TotalTransaksi: string;
         TotalPenjualan: string;
         TotalQty: string;
         TotalLabaKotor: string;
@@ -327,6 +333,7 @@ export async function GET(request: NextRequest) {
         `
         SELECT
           w."Bulan",
+          COUNT(f."IDPenjualan")::TEXT AS "TotalTransaksi",
           COALESCE(SUM(f."TotalHargaJual"), 0)::TEXT AS "TotalPenjualan",
           COALESCE(SUM(f."JumlahTerjual"), 0)::TEXT AS "TotalQty",
           COALESCE(SUM(f."LabaKotor"), 0)::TEXT AS "TotalLabaKotor"
@@ -386,7 +393,7 @@ export async function GET(request: NextRequest) {
       ),
       query<{
         IDPenjualan: string;
-        Tanggal: Date;
+        Tanggal: string | Date;
         NoReferensi: string;
         KodeProduk: string;
         NamaProduk: string;
@@ -430,10 +437,11 @@ export async function GET(request: NextRequest) {
     // Bangun deret 12 bulan lengkap (Jan..Des)
     const trendByMonth = new Map<
       number,
-      { totalPenjualan: number; totalQty: number; totalLabaKotor: number }
+      { totalTransaksi: number; totalPenjualan: number; totalQty: number; totalLabaKotor: number }
     >();
     for (const row of trendRes.rows) {
       trendByMonth.set(Number(row.Bulan), {
+        totalTransaksi: Number(row.TotalTransaksi),
         totalPenjualan: Number(row.TotalPenjualan),
         totalQty: Number(row.TotalQty),
         totalLabaKotor: Number(row.TotalLabaKotor),
@@ -447,13 +455,14 @@ export async function GET(request: NextRequest) {
         namaBulan: MONTH_NAMES_ID[m],
         shortBulan: MONTH_SHORT_ID[m],
         tahun: activeTahun,
+        totalTransaksi: stats?.totalTransaksi ?? 0,
         totalPenjualan: stats?.totalPenjualan ?? 0,
         totalQty: stats?.totalQty ?? 0,
         totalLabaKotor: stats?.totalLabaKotor ?? 0,
       };
     });
 
-    // Tentukan kategori untuk grafik Perbandingan Penjualan per Kategori (default Top 5, atau kategori terpilih)
+    // Tentukan kategori untuk grafik Tren 5 Kategori Teratas (default Top 5, atau kategori terpilih)
     const totalsByCat = new Map<string, number>();
     for (const row of compRawRes.rows) {
       totalsByCat.set(
@@ -531,8 +540,7 @@ export async function GET(request: NextRequest) {
       transaksi: {
         data: txRowsRes.rows.map((r) => ({
           idPenjualan: Number(r.IDPenjualan),
-          tanggal:
-            r.Tanggal instanceof Date ? r.Tanggal.toISOString().slice(0, 10) : String(r.Tanggal),
+          tanggal: toIsoDateOnly(r.Tanggal),
           noReferensi: r.NoReferensi,
           kodeProduk: r.KodeProduk,
           namaProduk: r.NamaProduk,

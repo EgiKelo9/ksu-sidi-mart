@@ -23,8 +23,8 @@ export interface DashboardInsightsInput {
   totalLabaKotor: number;
   pendapatanPct: number | null;
   penjualanPerKategori: CategorySalesMetric[];
-  fastNegCount: number;
-  fastNegSampleNames: string[];
+  fastStockoutCount: number;
+  fastStockoutAvgDays: number;
   nonOverstockCount: number;
   nonOverstockUnits: number;
   totalClustered: number;
@@ -73,49 +73,54 @@ export function buildDashboardInsights(input: DashboardInsightsInput): InsightIt
     items.push({
       id: 'home-pareto-top3',
       tone: 'info',
-      title: `Konsentrasi ${top3.length} Kategori Teratas`,
+      title: `Konsentrasi ${top3.length} Kategori Teratas (${formatPercent(sharePct)})`,
       description: `${formatListId(top3.map((r) => r.kategori))} menyumbang ${formatPercent(
         sharePct
-      )} dari total nilai penjualan tahun ${input.activeTahun}.`,
+      )} (${formatRupiahCompact(top3Revenue)} dari ${formatRupiahCompact(
+        totalYearRevenue
+      )}) total penjualan tahun ${input.activeTahun}.`,
       actionLabel: 'Lihat Penjualan',
       actionHref: '/penjualan',
+      actionType: 'href',
     });
   }
 
-  // 3. Risiko stok negatif pada segmen Fast-Moving
-  if (input.fastNegCount > 0) {
-    const samples = formatListId(input.fastNegSampleNames.slice(0, 2));
+  // 3. Risiko stockout > 30 hari pada segmen Fast-Moving (selaras dengan Figma & Stok Barang)
+  if (input.fastStockoutCount > 0) {
     items.push({
-      id: 'home-fast-negative',
-      tone: 'danger',
-      title: `${formatNumber(input.fastNegCount)} Produk Fast-Moving Stok Negatif`,
-      description: `${
-        samples ? `Termasuk ${samples}. ` : ''
-      }Prioritaskan pengecekan penerimaan TRF+ dan rekonsiliasi stok fisik.`,
+      id: 'home-fast-stockout',
+      tone: 'warning',
+      title: `${formatNumber(input.fastStockoutCount)} Produk Fast-Moving Stockout > 30 Hari`,
+      description: `Klaster Fast-Moving mencatat rata-rata ${formatNumber(
+        Math.round(input.fastStockoutAvgDays)
+      )} Hari Kosong sepanjang ${input.activeTahun} sehingga berisiko kehilangan penjualan.`,
       actionLabel: 'Periksa Stok',
-      actionHref: '/stok-barang?negativeOnly=true&klaster=Fast-Moving',
+      actionHref: '/stok-barang?preset=fast_stockout',
+      actionPreset: 'fast_stockout',
+      actionType: 'preset',
     });
   } else if (input.totalClustered > 0) {
     items.push({
-      id: 'home-fast-negative',
+      id: 'home-fast-stockout',
       tone: 'positive',
-      title: 'Stok Fast-Moving Dalam Kondisi Aman',
-      description:
-        'Tidak ditemukan produk segmen Fast-Moving dengan saldo stok negatif pada pemantauan terkini.',
+      title: 'Ketersediaan Fast-Moving Terkendali',
+      description: `Tidak ditemukan produk segmen Fast-Moving dengan Hari Kosong melebihi 30 hari pada tahun ${input.activeTahun}.`,
     });
   }
 
-  // 4. Potensi overstock pada segmen Non-Moving
+  // 4. Potensi overstock pada segmen Non-Moving (warna violet klaster Non-Moving)
   if (input.nonOverstockCount > 0) {
     items.push({
       id: 'home-non-overstock',
-      tone: 'warning',
+      tone: 'violet',
       title: `${formatNumber(input.nonOverstockCount)} Produk Non-Moving Mengendap`,
       description: `Tersisa ${formatNumber(
         input.nonOverstockUnits
-      )} unit dengan StokTutup > 0 yang berpotensi memicu penumpukan stok (overstock).`,
+      )} unit dengan Stok Akhir > 0 pada klaster Non-Moving yang berpotensi memicu penumpukan stok.`,
       actionLabel: 'Lihat Daftar',
       actionHref: '/stok-barang?preset=non_overstock',
+      actionPreset: 'non_overstock',
+      actionType: 'preset',
     });
   }
 
@@ -153,10 +158,15 @@ export function buildSalesInsights(input: SalesInsightsInput): InsightItem[] {
       id: 'sales-peak-trough',
       tone: 'info',
       title: `Puncak & Titik Terendah ${input.activeTahun}`,
-      description: `Penjualan tertinggi terjadi pada ${peak.namaBulan} (${formatPercent(
-        peakVsAvgPct,
-        { withSign: true }
-      )} di atas rata-rata bulanan aktif) dan terendah pada ${trough.namaBulan}.`,
+      description: `Penjualan tertinggi terjadi pada ${peak.namaBulan} (${formatRupiahCompact(
+        peak.totalPenjualan
+      )}, ${formatPercent(peakVsAvgPct, {
+        withSign: true,
+      })} di atas rata-rata) dan terendah pada ${trough.namaBulan} (${formatRupiahCompact(
+        trough.totalPenjualan
+      )}).`,
+      actionLabel: 'Sorot di grafik tren',
+      actionType: 'scrollTrend',
     });
   }
 
@@ -188,26 +198,32 @@ export function buildSalesInsights(input: SalesInsightsInput): InsightItem[] {
         items.push({
           id: 'sales-cat-growth',
           tone: hasDecline && Math.abs(worst.pct) > best.pct ? 'warning' : 'positive',
-          title: `Pertumbuhan Kategori (${input.perbandinganKategori.length} Bln)`,
+          title: `Pertumbuhan Kategori (${input.perbandinganKategori.length} Bulan)`,
           description: hasDecline
             ? `${best.kategori} mencatat kenaikan tertinggi (${formatPercent(best.pct, {
                 withSign: true,
               })}), sedangkan ${worst.kategori} turun terdalam (${formatPercent(worst.pct, {
                 withSign: true,
-              })}) pada ${rangeLabel}.`
+              })}) pada periode ${rangeLabel}.`
             : `${best.kategori} mencatat kenaikan tertinggi (${formatPercent(best.pct, {
                 withSign: true,
               })}) sepanjang periode ${rangeLabel}.`,
+          actionLabel: `Filter kategori ${best.kategori}`,
+          actionType: 'filterCategory',
+          actionPayload: best.kategori,
         });
       } else {
         items.push({
           id: 'sales-cat-growth',
           tone: 'warning',
-          title: `Kontraksi Kategori (${input.perbandinganKategori.length} Bln)`,
+          title: `Kontraksi Kategori (${input.perbandinganKategori.length} Bulan)`,
           description: `Seluruh kategori terpantau menurun pada ${rangeLabel}, dengan penurunan terdalam pada ${worst.kategori} (${formatPercent(
             worst.pct,
             { withSign: true }
           )}).`,
+          actionLabel: `Filter kategori ${worst.kategori}`,
+          actionType: 'filterCategory',
+          actionPayload: worst.kategori,
         });
       }
     }
@@ -217,34 +233,38 @@ export function buildSalesInsights(input: SalesInsightsInput): InsightItem[] {
   const { marginSummary } = input;
   if (marginSummary.totalBaris > 0 && marginSummary.totalPendapatan > 0) {
     const marginPct = (marginSummary.totalLabaKotor / marginSummary.totalPendapatan) * 100;
-    const fallbackRatio = marginSummary.fallbackZeroMarginCount / marginSummary.totalBaris;
-    const needsAttention = marginSummary.negativeMarginCount > 0 || fallbackRatio > 0.2;
+    const hasFallback = marginSummary.fallbackZeroMarginCount > 0;
+    const hasNegMargin = marginSummary.negativeMarginCount > 0;
 
-    const notes: string[] = [];
-    if (marginSummary.fallbackZeroMarginCount > 0) {
-      notes.push(
-        `Terdapat ${formatNumber(
-          marginSummary.fallbackZeroMarginCount
-        )} transaksi laba Rp0 (indikasi fallback harga jual tanpa riwayat modal TRF+)`
-      );
+    if (hasFallback) {
+      items.push({
+        id: 'sales-margin-audit',
+        tone: 'warning',
+        title: `${formatNumber(marginSummary.fallbackZeroMarginCount)} transaksi tanpa harga beli`,
+        description: `Riwayat modal masuk (TRF+/OPN) belum tercatat sehingga keuntungan otomatis Rp0 (margin bersih periode ${formatPercent(
+          marginPct
+        )})${
+          hasNegMargin
+            ? `, dengan ${formatNumber(marginSummary.negativeMarginCount)} transaksi margin negatif`
+            : ''
+        }.`,
+        actionLabel: 'Lihat transaksi',
+        actionType: 'fallbackSales',
+      });
+    } else {
+      items.push({
+        id: 'sales-margin-audit',
+        tone: hasNegMargin ? 'warning' : 'positive',
+        title: hasNegMargin
+          ? `${formatNumber(marginSummary.negativeMarginCount)} transaksi margin negatif`
+          : 'Kelengkapan Harga Beli Terjaga',
+        description: hasNegMargin
+          ? `Margin bersih periode ${formatPercent(marginPct)}, namun ditemukan transaksi dengan harga jual lebih rendah dari modal.`
+          : `Seluruh transaksi memiliki riwayat modal tercatat dengan margin laba kotor ${formatPercent(
+              marginPct
+            )}.`,
+      });
     }
-    if (marginSummary.negativeMarginCount > 0) {
-      notes.push(
-        `${formatNumber(marginSummary.negativeMarginCount)} transaksi mencatat margin negatif`
-      );
-    }
-
-    const detailNote =
-      notes.length > 0
-        ? ` ${notes.join(' serta ')}.`
-        : ' Seluruh transaksi memiliki riwayat modal dengan margin positif.';
-
-    items.push({
-      id: 'sales-margin-audit',
-      tone: needsAttention ? 'warning' : 'positive',
-      title: 'Audit Margin & Fallback Modal',
-      description: `Margin laba kotor periode ini ${formatPercent(marginPct)}.${detailNote}`,
-    });
   }
 
   return items;
@@ -268,19 +288,20 @@ export function buildStockInsights(input: StockInsightsInput): InsightItem[] {
     items.push({
       id: 'stock-fast-stockout',
       tone: 'danger',
-      title: `${formatNumber(input.fastStockoutCount)} Fast-Moving Stockout > 30 Hari`,
-      description: `Rata-rata kekosongan ${formatNumber(
+      title: `${formatNumber(input.fastStockoutCount)} produk laris kehabisan stok > 30 hari`,
+      description: `Rata-rata ${formatNumber(
         Math.round(input.fastStockoutAvgDays)
-      )} hari sepanjang ${input.activeTahun}. Berisiko kehilangan penjualan akibat jeda restock.`,
-      actionLabel: 'Lihat Daftar',
+      )} Hari Kosong sepanjang ${input.activeTahun} pada segmen Fast-Moving, berisiko kehilangan penjualan akibat jeda restock.`,
+      actionLabel: 'Lihat daftar',
       actionPreset: 'fast_stockout',
+      actionType: 'preset',
     });
   } else if (input.totalScopedItems > 0) {
     items.push({
       id: 'stock-fast-stockout',
       tone: 'positive',
-      title: 'Risiko Stockout Fast-Moving Terkendali',
-      description: `Tidak ada item Fast-Moving pada cakupan filter tahun ${input.activeTahun} yang mengalami kekosongan melebihi 30 hari.`,
+      title: 'Risiko stockout Fast-Moving terkendali',
+      description: `Tidak ada produk Fast-Moving pada cakupan filter tahun ${input.activeTahun} yang mencatat Hari Kosong melebihi 30 hari.`,
     });
   }
 
@@ -289,12 +310,13 @@ export function buildStockInsights(input: StockInsightsInput): InsightItem[] {
     items.push({
       id: 'stock-non-overstock',
       tone: 'warning',
-      title: `${formatNumber(input.nonOverstockCount)} Non-Moving Stok Mengendap`,
-      description: `Total ${formatNumber(
+      title: `${formatNumber(input.nonOverstockCount)} produk tidak laku masih bertumpuk`,
+      description: `Tersisa ${formatNumber(
         input.nonOverstockUnits
-      )} unit memiliki StokTutup > 0. Pertimbangkan penghentian order atau promo bundling.`,
-      actionLabel: 'Lihat Daftar',
+      )} unit Non-Moving dengan Stok Akhir > 0 yang memicu penumpukan modal. Evaluasi stop order atau bundling.`,
+      actionLabel: 'Lihat daftar',
       actionPreset: 'non_overstock',
+      actionType: 'preset',
     });
   }
 
@@ -305,6 +327,7 @@ export function buildStockInsights(input: StockInsightsInput): InsightItem[] {
   const comparator = slowCentroid ?? nonCentroid;
 
   if (fastCentroid && comparator) {
+    let title: string;
     let description: string;
     if (comparator.stokKeluar > 0) {
       const ratio = fastCentroid.stokKeluar / comparator.stokKeluar;
@@ -312,11 +335,15 @@ export function buildStockInsights(input: StockInsightsInput): InsightItem[] {
         minimumFractionDigits: 1,
         maximumFractionDigits: 1,
       }).format(ratio);
-      description = `Rata-rata StokKeluar Fast-Moving ${ratioText}× lebih tinggi dibanding ${comparator.klaster} (${formatNumber(
+      title = `Perputaran produk laris ${ratioText}× lebih cepat dari yang lambat`;
+      description = `Rata-rata Stok Keluar Fast-Moving ${formatNumber(
         Math.round(fastCentroid.stokKeluar)
-      )} vs ${formatNumber(Math.round(comparator.stokKeluar))} unit/thn berdasarkan sentroid asli).`;
+      )} unit/thn dibanding ${formatNumber(
+        Math.round(comparator.stokKeluar)
+      )} unit/thn pada ${comparator.klaster} berdasarkan sentroid asli.`;
     } else {
-      description = `Rata-rata StokKeluar Fast-Moving mencapai ${formatNumber(
+      title = 'Perputaran produk laris jauh melampaui segmen lain';
+      description = `Rata-rata Stok Keluar Fast-Moving mencapai ${formatNumber(
         Math.round(fastCentroid.stokKeluar)
       )} unit/thn, sementara sentroid ${comparator.klaster} tercatat 0 unit/thn.`;
     }
@@ -324,8 +351,11 @@ export function buildStockInsights(input: StockInsightsInput): InsightItem[] {
     items.push({
       id: 'stock-centroid-gap',
       tone: 'info',
-      title: 'Gap Perputaran Antar Klaster',
+      title,
       description,
+      actionLabel: 'Lihat daftar',
+      actionPreset: 'all',
+      actionType: 'preset',
     });
   }
 
@@ -337,17 +367,17 @@ export function getFsnRecommendations(): FsnActionRecommendation[] {
     {
       klaster: 'Fast-Moving',
       headline: 'Aksi',
-      guidance: 'Prioritaskan restock rutin, pantau lead time TRF+, dan jaga safety stock.',
+      guidance: 'Prioritaskan restock rutin, pantau jeda kirim TRF+, dan jaga stok pengaman.',
     },
     {
       klaster: 'Slow-Moving',
       headline: 'Aksi',
-      guidance: 'Pesan ulang bertahap sesuai tren bulanan tanpa menaikkan stok maksimum.',
+      guidance: 'Pesan ulang bertahap sesuai tren bulanan tanpa menaikkan batas stok maksimum.',
     },
     {
       klaster: 'Non-Moving',
       headline: 'Aksi',
-      guidance: 'Evaluasi stop order, peninjauan harga, diskon, atau bundling stok mengendap.',
+      guidance: 'Evaluasi stop order, peninjauan harga, diskon, atau paket bundling stok mengendap.',
     },
   ];
 }

@@ -24,6 +24,15 @@ export interface CategorySalesMetric {
   totalLabaKotor: number;
 }
 
+export interface TopCategoryProductRow {
+  kategori: string;
+  idProduk: number | null;
+  namaProduk: string | null;
+  satuan: string | null;
+  totalQtyTerjual: number | null;
+  totalPendapatan: number | null;
+}
+
 export interface StockSegmentSummaryItem {
   klaster: 'Fast-Moving' | 'Slow-Moving' | 'Non-Moving';
   count: number;
@@ -73,6 +82,7 @@ export interface DashboardSummaryResponse {
     stokKeluarPct: number | null;
   };
   insights: InsightItem[];
+  top1PerKategori: TopCategoryProductRow[];
   penjualanPerKategori: CategorySalesMetric[];
   segmentasiStok: {
     totalItemAktif: number;
@@ -97,6 +107,7 @@ export interface SalesTrendDataPoint {
   shortBulan: string;
   tahun: number;
   totalPenjualan: number;
+  totalTransaksi: number;
   totalQty: number;
   totalLabaKotor: number;
 }

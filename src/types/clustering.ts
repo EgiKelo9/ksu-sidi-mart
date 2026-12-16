@@ -71,6 +71,11 @@ export interface StockActionableCounts {
   allScopedItems: number;
   fastStockoutCount: number;
   nonOverstockCount: number;
+  clusterCounts: {
+    fastMoving: number;
+    slowMoving: number;
+    nonMoving: number;
+  };
 }
 
 export interface FsnActionRecommendation {
