@@ -29,8 +29,15 @@ export function formatRupiahCompact(value: number | string | null | undefined): 
 
 export function formatDate(dateString: string | Date | null | undefined): string {
   if (!dateString) return '-';
-  if (typeof dateString === 'string' && /^\d{2}-\d{2}-\d{4}$/.test(dateString)) {
-    return dateString.replace(/-/g, '/');
+  if (typeof dateString === 'string') {
+    const trimmed = dateString.trim();
+    if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+      return trimmed.replace(/-/g, '/');
+    }
+    const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (isoDateOnly) {
+      return `${isoDateOnly[3]}/${isoDateOnly[2]}/${isoDateOnly[1]}`;
+    }
   }
   const d = new Date(dateString);
   if (Number.isNaN(d.getTime())) return String(dateString);
