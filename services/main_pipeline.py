@@ -83,6 +83,62 @@ def _extract_sample_item_label(df: pd.DataFrame) -> str:
     return f"Item: {barcode} - {nama} ({kat} - {sat})"
 
 
+def _build_preview_items_and_anomalies(
+    df: pd.DataFrame,
+    max_items: int = 60,
+    max_rows_per_item: int = 50,
+    max_anomalies: int = 120,
+) -> Dict[str, Any]:
+    """Mengelompokkan baris pratinjau per produk unik dan menyusun daftar baris anomali."""
+    if df.empty:
+        return {"items": [], "total_items": 0, "anomaly_rows": []}
+
+    qty_series = df["QTY"].apply(parse_id_number) if "QTY" in df.columns else pd.Series([None] * len(df))
+    void_series = df["Void"].fillna(False).astype(bool) if "Void" in df.columns else pd.Series([False] * len(df))
+    neg_series = (~void_series) & qty_series.notna() & (qty_series < 0)
+
+    anomaly_mask = void_series | neg_series
+    anomaly_df = df.loc[anomaly_mask].head(max_anomalies)
+    anomaly_rows = sanitize_records(anomaly_df.to_dict(orient="records"))
+
+    key_col = df["KODE_ITEM"].fillna("").astype(str).str.strip() if "KODE_ITEM" in df.columns else pd.Series(["ITEM"] * len(df))
+    unique_keys = list(dict.fromkeys(key_col.tolist()))
+    total_items = len(unique_keys)
+
+    grouped_items: List[Dict[str, Any]] = []
+    for key in unique_keys[:max_items]:
+        sub_mask = key_col == key
+        sub_df = df.loc[sub_mask]
+        first = sub_df.iloc[0]
+        barcode = str(first.get("KODE_ITEM") or "").strip()
+        nama = str(first.get("NAMA_PRODUK") or "Tidak Diketahui").strip()
+        kat = str(first.get("KATEGORI") or "-").strip()
+        sat = str(first.get("SATUAN") or "-").strip()
+        label = f"{barcode} - {nama} ({kat} - {sat})" if barcode else f"{nama} ({kat} - {sat})"
+
+        sub_void = int(void_series.loc[sub_mask].sum())
+        sub_neg = int(neg_series.loc[sub_mask].sum())
+
+        grouped_items.append({
+            "key": barcode or nama,
+            "label": label,
+            "kode_item": barcode,
+            "nama_produk": nama,
+            "kategori": kat,
+            "satuan": sat,
+            "row_count": int(len(sub_df)),
+            "void_count": sub_void,
+            "negative_qty_count": sub_neg,
+            "rows": sanitize_records(sub_df.head(max_rows_per_item).to_dict(orient="records")),
+        })
+
+    return {
+        "items": grouped_items,
+        "total_items": total_items,
+        "anomaly_rows": anomaly_rows,
+    }
+
+
 def handle_preview(file_paths: List[str], max_pages: int = 25) -> None:
     """Menangani ekstraksi pratinjau PDF (tunggal/batch), cek deduplikasi, dan deteksi anomali."""
     file_summaries: List[Dict[str, Any]] = []
@@ -137,12 +193,14 @@ def handle_preview(file_paths: List[str], max_pages: int = 25) -> None:
             "negative_qty_count": neg_cnt,
             "is_duplicate": is_dup,
             "duplicate_existing_name": dup_info["nama_file"] if dup_info else None,
+            "duplicate_uploaded_at": dup_info["tanggal_unggah"] if dup_info else None,
         })
         preview_dfs.append(df)
 
     combined_df = pd.concat(preview_dfs, ignore_index=True) if preview_dfs else pd.DataFrame()
     selected_df = _select_preview_rows(combined_df, limit=100)
     clean_records = sanitize_records(selected_df.to_dict(orient="records"))
+    grouped_meta = _build_preview_items_and_anomalies(combined_df)
 
     output = {
         "success": True,
@@ -154,10 +212,14 @@ def handle_preview(file_paths: List[str], max_pages: int = 25) -> None:
         "sampled_pages": sampled_pages_all,
         "is_sampled": is_sampled_any,
         "total_rows": total_rows_all,
+        "total_items": grouped_meta["total_items"],
+        "failed_count": 0,
         "void_count": total_void,
         "negative_qty_count": total_negative_qty,
         "sample_item_label": _extract_sample_item_label(combined_df),
         "preview_rows": clean_records,
+        "preview_items": grouped_meta["items"],
+        "anomaly_rows": grouped_meta["anomaly_rows"],
     }
     print(json.dumps(output))
 
