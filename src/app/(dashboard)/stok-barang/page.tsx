@@ -1,19 +1,21 @@
 'use client';
 
+import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
-import { ClusterMetricCard } from '@/components/cards/ClusterMetricCard';
+import { Calendar, Filter, Info, Layers, Loader2, RotateCcw } from 'lucide-react';
+import { CollapsibleModelQualityCard } from '@/components/cards/CollapsibleModelQualityCard';
 import { InsightPanel } from '@/components/cards/InsightPanel';
 import { TopProductListCard } from '@/components/cards/TopProductListCard';
-import { CentroidBarChart } from '@/components/charts/CentroidBarChart';
+import { CentroidHeatmapCard } from '@/components/charts/CentroidHeatmapCard';
 import { KMeansScatterPlot } from '@/components/charts/KMeansScatterPlot';
 import { EmptyDataState } from '@/components/layout/EmptyDataState';
 import { ClusterDetailModal } from '@/components/tables/ClusterDetailModal';
 import { StockHistoryTable } from '@/components/tables/StockHistoryTable';
+import { GlossaryPopover } from '@/components/ui/GlossaryPopover';
 import { formatNumber, MONTH_NAMES_ID } from '@/lib/formatters';
 import { getNextSort } from '@/lib/sorting';
-import type { ClusteringStockResponse } from '@/types/clustering';
+import type { ClusteringStockResponse, FsnClusterLabel } from '@/types/clustering';
 import type {
   ClusterDetailPreset,
   ClusterDetailSortKey,
@@ -21,7 +23,7 @@ import type {
   StockHistorySortKey,
 } from '@/types/common';
 
-const VALID_KLASTER_PARAMS = new Set(['Fast-Moving', 'Slow-Moving', 'Non-Moving']);
+const VALID_KLASTER_PARAMS = new Set<FsnClusterLabel>(['Fast-Moving', 'Slow-Moving', 'Non-Moving']);
 
 function StokBarangContent() {
   const router = useRouter();
@@ -34,7 +36,9 @@ function StokBarangContent() {
     rawInitPreset === 'fast_stockout' || rawInitPreset === 'non_overstock'
       ? rawInitPreset
       : 'all';
-  const parsedInitKlaster = VALID_KLASTER_PARAMS.has(rawInitKlaster) ? rawInitKlaster : 'all';
+  const parsedInitKlaster = VALID_KLASTER_PARAMS.has(rawInitKlaster as FsnClusterLabel)
+    ? rawInitKlaster
+    : 'all';
   const initialKlaster =
     initialPreset === 'fast_stockout' && parsedInitKlaster !== 'Fast-Moving'
       ? 'all'
@@ -52,16 +56,23 @@ function StokBarangContent() {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [sortBy, setSortBy] = useState<StockHistorySortKey>('tanggal');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
 
+  // State terpisah untuk Modal Detail agar pencarian/paginasi di modal pakai fast path onlyDetail=true
   const [detailModalOpen, setDetailModalOpen] = useState<boolean>(initialPreset !== 'all');
   const [detailSearchInput, setDetailSearchInput] = useState('');
   const [debouncedDetailSearch, setDebouncedDetailSearch] = useState('');
   const [detailPage, setDetailPage] = useState(1);
-  const [detailSortBy, setDetailSortBy] = useState<ClusterDetailSortKey>('stokKeluar');
+  const [detailPageSize, setDetailPageSize] = useState(25);
+  const [detailSortBy, setDetailSortBy] = useState<ClusterDetailSortKey>(
+    initialPreset === 'non_overstock' ? 'stokTutup' : 'stokKeluar'
+  );
   const [detailSortDir, setDetailSortDir] = useState<SortDirection>('desc');
   const [detailPreset, setDetailPreset] = useState<ClusterDetailPreset>(initialPreset);
+  const [detailData, setDetailData] = useState<ClusteringStockResponse | null>(null);
+  const [detailLoadedKey, setDetailLoadedKey] = useState<string>('');
 
   const [loadedKey, setLoadedKey] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +93,7 @@ function StokBarangContent() {
     return () => window.clearTimeout(t);
   }, [detailSearchInput]);
 
-  const requestKey = `${tahun ?? 'default'}|${bulan}|${kategori}|${klaster}|${negativeOnly}|${debouncedSearch}|${page}|${sortBy}|${sortDir}|${detailPage}|${debouncedDetailSearch}|${detailSortBy}|${detailSortDir}|${detailPreset}`;
+  const requestKey = `${tahun ?? 'default'}|${bulan}|${kategori}|${klaster}|${negativeOnly}|${debouncedSearch}|${page}|${pageSize}|${sortBy}|${sortDir}`;
   const loading = loadedKey !== requestKey;
 
   useEffect(() => {
@@ -98,15 +109,11 @@ function StokBarangContent() {
         if (negativeOnly) params.set('negativeOnly', 'true');
         if (debouncedSearch) params.set('search', debouncedSearch);
         params.set('page', String(page));
-        params.set('pageSize', '10');
+        params.set('pageSize', String(pageSize));
         params.set('sortBy', sortBy);
         params.set('sortDir', sortDir);
-        params.set('detailPage', String(detailPage));
-        params.set('detailPageSize', '15');
-        params.set('detailSortBy', detailSortBy);
-        params.set('detailSortDir', detailSortDir);
-        if (detailPreset !== 'all') params.set('detailPreset', detailPreset);
-        if (debouncedDetailSearch) params.set('detailSearch', debouncedDetailSearch);
+        params.set('detailPage', '1');
+        params.set('detailPageSize', '1');
 
         const res = await fetch(`/api/clustering/stock?${params.toString()}`, {
           cache: 'no-store',
@@ -141,21 +148,84 @@ function StokBarangContent() {
     };
   }, [
     bulan,
-    debouncedDetailSearch,
     debouncedSearch,
-    detailPage,
-    detailPreset,
-    detailSortBy,
-    detailSortDir,
     kategori,
     klaster,
     negativeOnly,
     page,
+    pageSize,
     requestKey,
     router,
     sortBy,
     sortDir,
     tahun,
+  ]);
+
+  const activeTahun = tahun ?? data?.periode?.tahun ?? 2024;
+  const detailRequestKey = `${activeTahun}|${kategori}|${klaster}|${detailPreset}|${debouncedDetailSearch}|${detailPage}|${detailPageSize}|${detailSortBy}|${detailSortDir}`;
+  const detailLoading = detailModalOpen && detailLoadedKey !== detailRequestKey;
+
+  useEffect(() => {
+    if (!detailModalOpen) return;
+    let active = true;
+
+    async function loadDetail() {
+      try {
+        const params = new URLSearchParams({
+          onlyDetail: 'true',
+          tahun: String(activeTahun),
+          detailPage: String(detailPage),
+          detailPageSize: String(detailPageSize),
+          detailSortBy,
+          detailSortDir,
+        });
+        if (kategori !== 'all') params.set('kategori', kategori);
+        if (detailPreset !== 'all') {
+          params.set('detailPreset', detailPreset);
+        } else if (klaster !== 'all') {
+          params.set('klaster', klaster);
+        }
+        if (debouncedDetailSearch) {
+          params.set('detailSearch', debouncedDetailSearch);
+        }
+
+        const res = await fetch(`/api/clustering/stock?${params.toString()}`, {
+          cache: 'no-store',
+        });
+        if (!active) return;
+        if (res.status === 401) {
+          const errJson = (await res.json().catch(() => ({}))) as { code?: string };
+          router.replace(errJson.code === 'SESSION_EXPIRED' ? '/login?expired=1' : '/login');
+          return;
+        }
+        const json = (await res.json()) as ClusteringStockResponse;
+        if (active && res.ok && json.success) {
+          setDetailData(json);
+        }
+      } catch {
+        // Abaikan error sementara pada modal
+      } finally {
+        if (active) setDetailLoadedKey(detailRequestKey);
+      }
+    }
+
+    void loadDetail();
+    return () => {
+      active = false;
+    };
+  }, [
+    activeTahun,
+    debouncedDetailSearch,
+    detailModalOpen,
+    detailPage,
+    detailPageSize,
+    detailPreset,
+    detailRequestKey,
+    detailSortBy,
+    detailSortDir,
+    kategori,
+    klaster,
+    router,
   ]);
 
   function handleHistorySort(columnKey: StockHistorySortKey) {
@@ -179,36 +249,31 @@ function StokBarangContent() {
     } else if (nextPreset === 'non_overstock' && klaster !== 'all' && klaster !== 'Non-Moving') {
       setKlaster('all');
     }
+    setDetailSortBy(nextPreset === 'non_overstock' ? 'stokTutup' : 'stokKeluar');
+    setDetailSortDir('desc');
     setDetailPage(1);
   }
 
-  function handleOpenPreset(preset: Exclude<ClusterDetailPreset, 'all'>) {
+  function handleOpenPreset(preset: ClusterDetailPreset) {
     handlePresetChange(preset);
     setDetailModalOpen(true);
   }
 
-  const activeTahun = tahun ?? data?.periode?.tahun ?? 2024;
+  function handleResetAll() {
+    setKlaster('all');
+    setKategori('all');
+    setBulan(0);
+    setTahun(null);
+    setNegativeOnly(false);
+    setSearchInput('');
+    setDebouncedSearch('');
+    setPage(1);
+  }
+
   const availableYears = data?.availableYears?.length ? data.availableYears : [2024];
   const categories = data?.categories || [];
-
-  const sil = data?.evaluasi?.silhouetteScore ?? null;
-  const dbi = data?.evaluasi?.daviesBouldinIndex ?? null;
-
-  const silBadge =
-    sil === null
-      ? { text: 'Belum Dievaluasi', tone: 'slate' as const }
-      : sil > 0.7
-        ? { text: 'Struktur Klaster: Kuat (> 0.70)', tone: 'green' as const }
-        : sil >= 0.5
-          ? { text: 'Struktur Klaster: Memadai (>= 0.50)', tone: 'green' as const }
-          : { text: 'Perlu Evaluasi Ulang (< 0.50)', tone: 'amber' as const };
-
-  const dbiBadge =
-    dbi === null
-      ? { text: 'Belum Dievaluasi', tone: 'slate' as const }
-      : dbi <= 1.0
-        ? { text: 'Separasi Klaster: Baik (mendekati 0)', tone: 'green' as const }
-        : { text: 'Separasi Moderat', tone: 'amber' as const };
+  const activePeriodeLabel =
+    bulan === 0 ? String(activeTahun) : `${MONTH_NAMES_ID[bulan] || 'Bulan'} ${activeTahun}`;
 
   const recByCluster = new Map(
     (data?.fsnRecommendations || []).map((rec) => [rec.klaster, rec])
@@ -217,120 +282,182 @@ function StokBarangContent() {
   const slowRec = recByCluster.get('Slow-Moving');
   const nonRec = recByCluster.get('Non-Moving');
 
+  const fastCount = data?.actionableCounts?.clusterCounts?.fastMoving ?? data?.evaluasi?.fastMovingCount ?? 0;
+  const slowCount = data?.actionableCounts?.clusterCounts?.slowMoving ?? data?.evaluasi?.slowMovingCount ?? 0;
+  const nonCount = data?.actionableCounts?.clusterCounts?.nonMoving ?? data?.evaluasi?.nonMovingCount ?? 0;
+
+  const activeSingleCluster: FsnClusterLabel | null =
+    detailPreset === 'all' && VALID_KLASTER_PARAMS.has(klaster as FsnClusterLabel)
+      ? (klaster as FsnClusterLabel)
+      : null;
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-slate-400">
-            Beranda <span className="mx-1">&gt;</span>{' '}
-            <span className="text-slate-600 font-semibold">Stok Barang</span>
-          </p>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
-            Stok Barang
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Hasil segmentasi stok K-Means Clustering (kerangka FSN) dan riwayat mutasi
-          </p>
+      {/* Header */}
+      <div>
+        <nav aria-label="Breadcrumb" className="text-xs font-medium text-[#475569]">
+          <Link href="/" className="text-[#2563EB] hover:underline">
+            Beranda
+          </Link>
+          <span className="mx-1.5 text-slate-400">&gt;</span>
+          <span className="text-[#0F172A] font-semibold">Stok Barang</span>
+        </nav>
+        <h1 className="text-[28px] leading-[36px] font-semibold text-[#0F172A] tracking-tight mt-0.5">
+          Stok Barang
+        </h1>
+        <p className="text-sm leading-5 text-[#475569] mt-0.5">
+          Segmentasi stok K-Means (kerangka FSN) dan riwayat mutasi persediaan
+        </p>
+      </div>
+
+      {/* Bar Filter Terpadu */}
+      <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Segmen */}
+            <label className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-[#64748B] bg-white text-sm text-[#475569]">
+              <Layers className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Segmen:</span>
+              <select
+                id="stok-segmen"
+                name="stok-segmen"
+                aria-label="Filter Segmen Klaster FSN"
+                value={klaster}
+                onChange={(e) => {
+                  const nextKlaster = e.target.value;
+                  setKlaster(nextKlaster);
+                  if (
+                    (detailPreset === 'fast_stockout' &&
+                      nextKlaster !== 'all' &&
+                      nextKlaster !== 'Fast-Moving') ||
+                    (detailPreset === 'non_overstock' &&
+                      nextKlaster !== 'all' &&
+                      nextKlaster !== 'Non-Moving')
+                  ) {
+                    setDetailPreset('all');
+                  }
+                  setPage(1);
+                  setDetailPage(1);
+                }}
+                className="font-semibold text-[#0F172A] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="all">Semua Segmen</option>
+                <option value="Fast-Moving">Fast-Moving</option>
+                <option value="Slow-Moving">Slow-Moving</option>
+                <option value="Non-Moving">Non-Moving</option>
+              </select>
+            </label>
+
+            {/* Kategori */}
+            <label className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-[#64748B] bg-white text-sm text-[#475569]">
+              <Filter className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Kategori:</span>
+              <select
+                id="stok-kategori"
+                name="stok-kategori"
+                aria-label="Filter Kategori Produk"
+                value={kategori}
+                onChange={(e) => {
+                  setKategori(e.target.value);
+                  setPage(1);
+                  setDetailPage(1);
+                }}
+                className="font-semibold text-[#0F172A] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="all">Semua Kategori ({categories.length || 13})</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {/* Bulan */}
+            <label className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-[#64748B] bg-white text-sm text-[#475569]">
+              <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Bulan:</span>
+              <select
+                id="stok-bulan"
+                name="stok-bulan"
+                aria-label="Filter Bulan Riwayat Stok"
+                value={bulan}
+                onChange={(e) => {
+                  setBulan(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="font-semibold text-[#0F172A] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value={0}>Semua Bulan</option>
+                {Object.entries(MONTH_NAMES_ID).map(([num, name]) => (
+                  <option key={num} value={num}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {/* Tahun */}
+            <label className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-[#64748B] bg-white text-sm text-[#475569]">
+              <span>Tahun:</span>
+              <select
+                id="stok-tahun"
+                name="stok-tahun"
+                aria-label="Filter Tahun Stok"
+                value={activeTahun}
+                onChange={(e) => {
+                  setTahun(Number(e.target.value));
+                  setPage(1);
+                  setDetailPage(1);
+                }}
+                className="font-semibold text-[#0F172A] bg-transparent tabular-nums focus:outline-none cursor-pointer"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-[#64748B] bg-white hover:bg-slate-50 text-sm font-medium text-[#0F172A] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <RotateCcw className="w-4 h-4 text-[#475569]" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+            <GlossaryPopover
+              context="stock"
+              variant="icon"
+              ariaLabel="Glosarium istilah stok & FSN"
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            id="stok-segmen"
-            name="stok-segmen"
-            aria-label="Filter Segmen Klaster FSN"
-            value={klaster}
-            onChange={(e) => {
-              const nextKlaster = e.target.value;
-              setKlaster(nextKlaster);
-              if (
-                (detailPreset === 'fast_stockout' &&
-                  nextKlaster !== 'all' &&
-                  nextKlaster !== 'Fast-Moving') ||
-                (detailPreset === 'non_overstock' &&
-                  nextKlaster !== 'all' &&
-                  nextKlaster !== 'Non-Moving')
-              ) {
-                setDetailPreset('all');
-              }
-              setPage(1);
-              setDetailPage(1);
-            }}
-            className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 shadow-2xs focus:outline-none focus:border-[#2563EB] cursor-pointer"
-          >
-            <option value="all">Semua Segmen</option>
-            <option value="Fast-Moving">Fast-Moving</option>
-            <option value="Slow-Moving">Slow-Moving</option>
-            <option value="Non-Moving">Non-Moving</option>
-          </select>
-
-          <select
-            id="stok-kategori"
-            name="stok-kategori"
-            aria-label="Filter Kategori Produk"
-            value={kategori}
-            onChange={(e) => {
-              setKategori(e.target.value);
-              setPage(1);
-              setDetailPage(1);
-            }}
-            className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 shadow-2xs focus:outline-none focus:border-[#2563EB] cursor-pointer"
-          >
-            <option value="all">Semua Kategori ({categories.length || 13})</option>
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-
-          <select
-            id="stok-bulan"
-            name="stok-bulan"
-            aria-label="Filter Bulan Riwayat Stok"
-            value={bulan}
-            onChange={(e) => {
-              setBulan(Number(e.target.value));
-              setPage(1);
-            }}
-            className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 shadow-2xs focus:outline-none focus:border-[#2563EB] cursor-pointer"
-          >
-            <option value={0}>Semua Bulan</option>
-            {Object.entries(MONTH_NAMES_ID).map(([num, name]) => (
-              <option key={num} value={num}>
-                {name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            id="stok-tahun"
-            name="stok-tahun"
-            aria-label="Filter Tahun Stok"
-            value={activeTahun}
-            onChange={(e) => {
-              setTahun(Number(e.target.value));
-              setPage(1);
-              setDetailPage(1);
-            }}
-            className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 shadow-2xs focus:outline-none focus:border-[#2563EB] cursor-pointer"
-          >
-            {availableYears.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E40AF]">
+          <Info className="w-4 h-4 shrink-0 text-[#2563EB]" aria-hidden="true" />
+          <span>
+            Filter Segmen, Kategori, dan Tahun berlaku untuk kartu Top-5, insight, scatter, heatmap
+            sentroid, dan tabel. Filter Bulan khusus menyaring tabel transaksi stok.
+          </span>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B]"
+        >
           {error}
         </div>
       )}
 
       {loading && !data ? (
-        <div className="flex items-center justify-center py-24 text-slate-500 gap-2.5">
+        <div className="flex items-center justify-center py-24 text-[#475569] gap-2.5">
           <Loader2 className="w-5 h-5 animate-spin text-[#2563EB]" />
           <span className="text-sm">Memuat segmentasi stok K-Means...</span>
         </div>
@@ -338,11 +465,18 @@ function StokBarangContent() {
         <EmptyDataState />
       ) : data ? (
         <>
+          {/* Baris 1: 3 Kartu Top-5 Segmen FSN (Teal ● / Amber ▲ / Violet ■) */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <TopProductListCard
               title="5 Barang Fast-Moving"
-              dotColor="green"
-              accentColor="green"
+              subtitle={`Stok Keluar tertinggi · ${activeTahun}`}
+              indicator="fast"
+              metricBadge={{
+                text: `${formatNumber(fastCount)} item`,
+                tone: 'teal',
+                clusterShape: 'Fast-Moving',
+              }}
+              accentColor="teal"
               items={data.top5FastMoving.map((p) => ({
                 key: p.idProduk,
                 name: p.namaProduk,
@@ -350,13 +484,19 @@ function StokBarangContent() {
               }))}
               footerNote={
                 fastRec
-                  ? { label: fastRec.headline, text: fastRec.guidance, tone: 'green' }
+                  ? { label: fastRec.headline, text: fastRec.guidance, tone: 'teal' }
                   : undefined
               }
             />
             <TopProductListCard
               title="5 Barang Slow-Moving"
-              dotColor="amber"
+              subtitle={`Perputaran menengah · ${activeTahun}`}
+              indicator="slow"
+              metricBadge={{
+                text: `${formatNumber(slowCount)} item`,
+                tone: 'amber',
+                clusterShape: 'Slow-Moving',
+              }}
               accentColor="amber"
               items={data.top5SlowMoving.map((p) => ({
                 key: p.idProduk,
@@ -371,8 +511,14 @@ function StokBarangContent() {
             />
             <TopProductListCard
               title="5 Barang Non-Moving"
-              dotColor="red"
-              accentColor="red"
+              subtitle={`Perputaran terendah · ${activeTahun}`}
+              indicator="non"
+              metricBadge={{
+                text: `${formatNumber(nonCount)} item`,
+                tone: 'violet',
+                clusterShape: 'Non-Moving',
+              }}
+              accentColor="violet"
               items={data.top5NonMoving.map((p) => ({
                 key: p.idProduk,
                 name: p.namaProduk,
@@ -380,53 +526,48 @@ function StokBarangContent() {
               }))}
               footerNote={
                 nonRec
-                  ? { label: nonRec.headline, text: nonRec.guidance, tone: 'red' }
+                  ? { label: nonRec.headline, text: nonRec.guidance, tone: 'violet' }
                   : undefined
               }
             />
           </div>
 
+          {/* Baris 2: Ringkasan Insight Stok (3 Kolom) */}
           <InsightPanel
             title="Ringkasan Insight Stok"
-            subtitle="Deteksi risiko stockout, potensi overstock, dan perbandingan perputaran antar klaster FSN"
+            subtitle="Temuan risiko kehabisan stok, penumpukan barang tidak laku, dan kecepatan perputaran antar segmen"
             items={data.insights}
             columns={3}
             onActionPreset={handleOpenPreset}
           />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <ClusterMetricCard
-              label="Silhouette Coefficient"
-              value={sil}
-              tooltip="Rentang [-1, +1]. Nilai >= 0,5 menunjukkan struktur klaster memadai dan > 0,7 menunjukkan struktur kuat."
-              badgeText={silBadge.text}
-              badgeTone={silBadge.tone}
-            />
-            <ClusterMetricCard
-              label="Davies-Bouldin Index (DBI)"
-              value={dbi}
-              tooltip="Rentang [0, inf). Semakin rendah (mendekati 0), semakin padat dan terpisah baik antar klaster."
-              badgeText={dbiBadge.text}
-              badgeTone={dbiBadge.tone}
-            />
-          </div>
-
+          {/* Baris 3: Scatter Plot + Heatmap Sentroid 3×5 */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <KMeansScatterPlot
               points={data.scatterPoints}
               onOpenDetail={() => setDetailModalOpen(true)}
             />
-            <CentroidBarChart
+            <CentroidHeatmapCard
               sentroidNormalized={data.sentroidNormalized}
               sentroidOriginal={data.sentroidOriginal}
             />
           </div>
 
+          {/* Baris 4: Kartu Lipat Kualitas Model Klaster (4 desimal) */}
+          <CollapsibleModelQualityCard
+            silhouetteScore={data.evaluasi?.silhouetteScore ?? null}
+            daviesBouldinIndex={data.evaluasi?.daviesBouldinIndex ?? null}
+            nInit={data.evaluasi?.nInit ?? 10}
+            tahun={activeTahun}
+          />
+
+          {/* Baris 5: Tabel Data Transaksi Stok */}
           <StockHistoryTable
             rows={data.riwayatMutasi.data}
             total={data.riwayatMutasi.total}
             page={data.riwayatMutasi.page}
             pageSize={data.riwayatMutasi.pageSize}
+            periodeLabel={activePeriodeLabel}
             searchValue={searchInput}
             negativeOnly={negativeOnly}
             sortBy={sortBy}
@@ -436,28 +577,39 @@ function StokBarangContent() {
               setNegativeOnly(next);
               setPage(1);
             }}
+            onResetFilters={handleResetAll}
             onSort={handleHistorySort}
             onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
             loading={loading}
           />
 
+          {/* Modal Detail Segmentasi Stok (5 Varian) */}
           <ClusterDetailModal
             open={detailModalOpen}
             onClose={() => setDetailModalOpen(false)}
-            rows={data.detailKlaster.data}
-            total={data.detailKlaster.total}
-            page={data.detailKlaster.page}
-            pageSize={data.detailKlaster.pageSize}
+            rows={detailData?.detailKlaster.data || []}
+            total={detailData?.detailKlaster.total || 0}
+            page={detailData?.detailKlaster.page || detailPage}
+            pageSize={detailPageSize}
             searchValue={detailSearchInput}
             sortBy={detailSortBy}
             sortDir={detailSortDir}
             preset={detailPreset}
-            actionableCounts={data.actionableCounts}
+            activeSingleCluster={activeSingleCluster}
+            actionableCounts={detailData?.actionableCounts || data.actionableCounts}
             onSearchChange={setDetailSearchInput}
             onSort={handleDetailSort}
             onPresetChange={handlePresetChange}
             onPageChange={setDetailPage}
-            loading={loading}
+            onPageSizeChange={(nextSize) => {
+              setDetailPageSize(nextSize);
+              setDetailPage(1);
+            }}
+            loading={detailLoading}
           />
         </>
       ) : null}
@@ -469,7 +621,7 @@ export default function StokBarangPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex items-center justify-center py-24 text-slate-500 gap-2.5">
+        <div className="flex items-center justify-center py-24 text-[#475569] gap-2.5">
           <Loader2 className="w-5 h-5 animate-spin text-[#2563EB]" />
           <span className="text-sm">Memuat halaman Stok Barang...</span>
         </div>

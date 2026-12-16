@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { BrandLogo } from '@/components/layout/BrandLogo';
 
 function LoginForm() {
@@ -15,6 +15,9 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showAdminHelp, setShowAdminHelp] = useState(false);
+
+  const hasError = Boolean(errorMsg);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -30,7 +33,11 @@ function LoginForm() {
 
       const data = (await res.json()) as { success?: boolean; error?: string };
       if (!res.ok || !data.success) {
-        setErrorMsg(data.error || 'Kredensial tidak valid');
+        setErrorMsg(
+          data.error && data.error !== 'Kredensial tidak valid'
+            ? data.error
+            : 'Kredensial tidak valid. Periksa kembali username atau kata sandi Anda.'
+        );
         setLoading(false);
         return;
       }
@@ -44,69 +51,89 @@ function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4 py-10">
-      <div className="w-full max-w-[420px] bg-white border border-slate-200 rounded-2xl shadow-sm px-8 py-9">
-        {/* Header Logo & Title */}
-        <div className="flex flex-col items-center text-center mb-7">
+    <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4 py-12">
+      <div className="w-full max-w-[488px] bg-white border border-[#E2E8F0] rounded-xl p-8 shadow-[0_12px_24px_-4px_rgba(15,23,42,0.12),0_4px_8px_-2px_rgba(15,23,42,0.06)]">
+        {/* Identitas KSU SIDI Mart */}
+        <div className="flex flex-col items-center text-center gap-2">
           <BrandLogo size="lg" />
-          <h1 className="text-[20px] font-bold text-slate-900 mt-5 tracking-tight">
-            Selamat datang di KSU SIDI Mart
+          <h1 className="text-[28px] leading-[36px] font-semibold text-[#0F172A] tracking-tight mt-1">
+            Selamat datang di
+            <br />
+            KSU SIDI Mart
           </h1>
-          <p className="text-[13px] text-slate-500 mt-1.5 leading-relaxed max-w-[300px]">
-            Sistem Business Intelligence: Analisis Penjualan (OLAP) &amp; Segmentasi Stok (K-Means)
+          <p className="text-sm leading-5 text-[#475569]">
+            Sistem analisis penjualan dan stok untuk staf KSU SIDI Mart
           </p>
         </div>
 
-        {/* Expired Session Notice (KNF-02 / BBT-03) */}
-        {isExpired && !errorMsg && (
-          <div
-            role="alert"
-            className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-[13px] text-amber-800"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-            <span>Sesi telah berakhir. Silakan masuk kembali untuk melanjutkan.</span>
-          </div>
-        )}
+        {/* Notifikasi Sesi Berakhir atau Galat Autentikasi */}
+        <div className="mt-5" aria-live="polite">
+          {isExpired && !errorMsg && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-3 text-sm text-[#92400E]"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" aria-hidden="true" />
+              <span>Sesi telah berakhir. Silakan masuk kembali untuk melanjutkan.</span>
+            </div>
+          )}
 
-        {/* Invalid Credential Error (BBT-02) */}
-        {errorMsg && (
-          <div
-            role="alert"
-            className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-sm text-[#991B1B]"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" aria-hidden="true" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+        </div>
 
-        {/* Login Form */}
+        {/* Formulir Masuk */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
+          <div className="space-y-1.5">
             <label
               htmlFor="username"
-              className="block text-[13px] font-semibold text-slate-700 mb-1.5"
+              className="block text-sm font-semibold text-[#0F172A]"
             >
               Username
             </label>
-            <input
-              id="username"
-              name="username"
-              type="text"
-              autoComplete="username"
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Masukkan username Staff"
-              className="w-full h-11 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-blue-100 transition-colors"
-            />
+            <div className="relative">
+              <input
+                id="username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                required
+                disabled={loading}
+                aria-invalid={hasError}
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="Contoh: staf01"
+                className={`w-full h-11 rounded-lg px-3.5 text-sm transition-colors focus:outline-none disabled:bg-[#F1F5F9] disabled:text-[#475569] disabled:border-[#E2E8F0] disabled:cursor-not-allowed ${
+                  hasError
+                    ? 'border-2 border-[#DC2626] bg-white text-[#0F172A] pr-10 focus:ring-2 focus:ring-red-200'
+                    : 'border border-[#64748B] bg-white text-[#0F172A] placeholder:text-[#475569] focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/25'
+                }`}
+              />
+              {hasError && (
+                <AlertTriangle
+                  className="w-4 h-4 text-[#DC2626] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+              )}
+            </div>
           </div>
 
-          <div>
+          <div className="space-y-1.5">
             <label
               htmlFor="password"
-              className="block text-[13px] font-semibold text-slate-700 mb-1.5"
+              className="block text-sm font-semibold text-[#0F172A]"
             >
-              Kata Sandi
+              Kata sandi
             </label>
             <div className="relative">
               <input
@@ -115,40 +142,89 @@ function LoginForm() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 required
+                disabled={loading}
+                aria-invalid={hasError}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Masukkan kata sandi Anda"
-                className="w-full h-11 rounded-xl border border-slate-200 bg-[#F8FAFC] pl-3.5 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-blue-100 transition-colors"
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="Masukkan kata sandi"
+                className={`w-full h-11 rounded-lg pl-3.5 text-sm transition-colors focus:outline-none disabled:bg-[#F1F5F9] disabled:text-[#475569] disabled:border-[#E2E8F0] disabled:cursor-not-allowed ${
+                  hasError
+                    ? 'border-2 border-[#DC2626] bg-white text-[#0F172A] pr-20 focus:ring-2 focus:ring-red-200'
+                    : 'border border-[#64748B] bg-white text-[#0F172A] placeholder:text-[#475569] pr-12 focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/25'
+                }`}
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                className="absolute right-0 top-0 h-11 w-11 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+              <div className="absolute right-0.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                {hasError && (
+                  <AlertTriangle
+                    className="w-4 h-4 text-[#DC2626] mr-1 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                )}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  className="group relative w-10 h-10 rounded-lg flex items-center justify-center text-[#475569] hover:text-[#0F172A] hover:bg-slate-100 disabled:opacity-50 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-[18px] h-[18px]" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-[18px] h-[18px]" aria-hidden="true" />
+                  )}
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none absolute -top-9 right-0 whitespace-nowrap rounded-md bg-[#0F172A] px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                  >
+                    {showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full h-11 mt-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+            className="w-full h-11 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2 disabled:bg-[#2563EB]/65 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             {loading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Memverifikasi...</span>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Memproses</span>
               </>
             ) : (
               <span>Masuk</span>
             )}
           </button>
+
+          <div className="flex items-center justify-center gap-1 text-xs text-[#0F172A] pt-0.5">
+            <span>Lupa kata sandi?</span>
+            <button
+              type="button"
+              onClick={() => setShowAdminHelp((v) => !v)}
+              className="font-semibold text-[#2563EB] hover:text-[#1D4ED8] hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-xs"
+            >
+              Hubungi admin koperasi
+            </button>
+          </div>
+
+          {showAdminHelp && (
+            <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2.5 text-xs text-[#1E40AF] text-center leading-relaxed">
+              Pemulihan kata sandi dikelola oleh pengurus/admin internal KSU SIDI Mart. Hubungi
+              admin koperasi untuk pengaturan ulang akun staf.
+            </div>
+          )}
         </form>
 
-        <p className="text-[12px] text-slate-400 text-center mt-6 leading-relaxed">
-          Akses khusus Staff internal KSU SIDI Mart (sesi otomatis berakhir setelah 30 menit tidak aktif).
+        <div className="h-px w-full bg-[#E2E8F0] my-5" />
+
+        <p className="text-[13px] leading-[19px] text-[#475569] text-center">
+          Akses khusus staf internal. Sesi berakhir otomatis setelah 30 menit tidak aktif.
         </p>
       </div>
     </div>
@@ -159,7 +235,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-slate-500 text-sm">
+        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#475569] text-sm">
           Memuat halaman masuk...
         </div>
       }
