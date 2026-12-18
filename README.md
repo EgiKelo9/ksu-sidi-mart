@@ -22,7 +22,7 @@ Proyek ini dikembangkan sebagai bagian dari Skripsi di Program Studi Informatika
 1. **Unggah *Batch* PDF, Validasi 7 Kolom & Pipeline ETL Otomatis (`KF-01`–`KF-04`)**
    * Menerima unggahan tunggal maupun *batch* berkas PDF laporan *stock control* multi-halaman POS KSU SIDI Mart, menolak non-PDF, mencegah duplikasi berkas (`SHA-256`), serta memvalidasi 7 kolom wajib (`TANGGAL`, `REF#`, `KODE`, `MASUK`, `KELUAR`, `HARGA`, `QTY`).
    * Memproses 7 kode transaksi (`OPN`, `SALDO`, `SALE`, `TRF+`, `TRF-`, `ADJ+`, `ADJ-`), dengan `SALDO` khusus sebagai acuan rekonsiliasi.
-   * Mendeteksi transaksi batal (*void*) dari pola 3 baris berurutan dengan `REF#` sama (termasuk kasus pembatalan ganda), menormalisasi variasi kode ke 13 kategori barang, menerapkan *last cost lookup*, serta menandai `4.813` item tanpa *master data* (`StatusDihapus = TRUE`, atribut kosong diisi `"Tidak Diketahui"`).
+   * Mendeteksi transaksi batal (*void*) dari pola 3 baris berurutan dengan `REF#` sama (termasuk kasus pembatalan ganda), menormalisasi variasi kode ke 13 kategori barang, menerapkan *last cost lookup*, menormalkan anomali harga bundel dus/kerat/slof pada transaksi `SALE` (aturan 2-tingkat berbasis median `SALE` & harga modal riil), serta menandai `4.813` item tanpa *master data* (`StatusDihapus = TRUE`, atribut kosong diisi `"Tidak Diketahui"`).
    * Target durasi ETL untuk `217.036`–`300.000` baris: **$\le 15$ menit** (`KF-02`).
 
 2. **Penanda Visual Anomali Data (`KF-05`)**

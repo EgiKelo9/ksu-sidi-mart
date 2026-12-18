@@ -239,12 +239,17 @@ Target kinerja: pemrosesan `217.036` hingga `300.000` baris selesai dalam waktu 
 1. **Normalisasi 13 Kategori Barang**: Memetakan kode varian (`PAN2 -> Pangan`, `RUP2 -> Rupa-rupa`, `SAN2 -> Sandang`, `LIS2 -> Alat Listrik`, `TUL2 -> Alat Tulis`, beserta 13 kode induk lainnya).
 2. **Penanganan Item Dihapus**: Item dengan `StatusDihapus = True` (`4.813` item) diisi label `"Tidak Diketahui"` pada `NamaProduk`, `Kategori`, dan `Satuan`.
 3. **Rekonsiliasi `SALDO` (`KF-04`, `BBT-18`)**: Baris berkode `SALDO` dipisahkan (tidak dimuat ke `Fact_Stok`), lalu dibandingkan terhadap `QTY` transaksi terakhir masing-masing item untuk menghasilkan laporan rekonsiliasi.
-4. **Lookup Harga Beli (*Last Cost*) & Prakalkulasi (Vectorized `pandas`)**:
+4. **Lookup Harga Beli (*Last Cost*), Normalisasi Harga Bundel, & Prakalkulasi (Vectorized `pandas`)**:
    * Data diurutkan per `(KODE_ITEM, Tanggal, NO_URUT)`.
-   * `HargaBeliSatuan` diambil dari `HARGA` transaksi `TRF+` terakhir sebelum tanggal `SALE` (dengan fallback `OPN`/`ADJ+` jika belum ada `TRF+`, lalu `HARGA` transaksi jika belum ada riwayat modal).
+   * `real_cost` (modal riil) diambil dari `HARGA` transaksi `TRF+` terakhir sebelum tanggal `SALE` (dengan *fallback* `OPN`/`ADJ+` jika belum ada `TRF+` sebelumnya).
+   * **Normalisasi Anomali Harga Bundel (`normalize_bundle_sale_prices`, 2-Tingkat)**: Mengevaluasi baris `SALE` non-void dengan `KELUAR >= 4` dan `HARGA > 0` menggunakan pembagi bulat eksak $d \ge 4$ dari `KELUAR` (`KELUAR % d == 0`) agar mencakup transaksi 1 bundel maupun multi-bundel (misalnya `KELUAR = 48/72` dengan $d = 24$, atau `KELUAR = 34/119` dengan $d = 17$):
+     * **Tier 1 (Acuan Median `SALE`)**: Jika $\texttt{HARGA} \ge 3{,}5 \times \text{median}_{\text{SALE}}$, pilih $d$ dengan $|\text{HARGA}/d - \text{median}_{\text{SALE}}| / \text{median}_{\text{SALE}} \le 0{,}30$ (memprioritaskan harga satuan grosir $\le 1{,}05 \times \text{median}_{\text{SALE}}$, ukuran kemasan standar `{4, 5, 6, 8, 10, 12, 16, 20, 24, 30, 36, 40, 48, 50, 60, 72, 100}`, dan galat relatif terkecil).
+     * **Tier 2 (Acuan Modal Riil untuk Item 100% Bundel)**: Jika Tier 1 tidak aktif, $\text{real\_cost} > 0$, $\texttt{HARGA} \ge 3{,}5 \times \text{real\_cost}$, dan $\text{median}_{\text{SALE}} \ge 3{,}5 \times \text{median}_{\text{cost}}$, pilih $d$ dengan $0{,}95 \le (\texttt{HARGA}/d)/\text{real\_cost} \le 1{,}80$ (memprioritaskan kemasan standar dan kedekatan rasio $1{,}15$).
+     * Baris ternormalisasi mengisi `HargaJualSatuan = round(HARGA / d, 2)`, `AnomaliHargaBundel = True`, dan `FaktorBundel = d`, tanpa mengubah kolom `HARGA_NUM` mentah milik `Fact_Stok`. Ringkasan jumlah baris ternormalisasi dicatat ke `log_unggah_dokumen."Pesan"`.
+   * **Fallback Prioritas 3 `HargaBeliSatuan`**: Dilakukan **setelah** normalisasi bundel memakai `HargaJualSatuan` ternormalisasi (`real_cost.fillna(HargaJualSatuan).fillna(0.0)`) dengan `LabaKotor = 0` agar tidak memicu laba negatif palsu.
    * Prakalkulasi pada `Fact_Penjualan`:
-     $$\text{TotalHargaJual} = \text{JumlahTerjual} \times \text{HargaJualSatuan}$$
-     $$\text{LabaKotor} = (\text{HargaJualSatuan} - \text{HargaBeliSatuan}) \times \text{JumlahTerjual}$$
+     $$\text{TotalHargaJual} = \begin{cases} (\text{JumlahTerjual} / d) \times \text{HARGA}_{\text{bundel}} & \text{jika } \texttt{AnomaliHargaBundel} = \text{True} \\ \text{JumlahTerjual} \times \text{HargaJualSatuan} & \text{selainnya} \end{cases}$$
+     $$\text{LabaKotor} = \begin{cases} \text{TotalHargaJual} - (\text{JumlahTerjual} \times \text{HargaBeliSatuan}) & \text{jika } \text{real\_cost} \text{ tersedia} \\ 0 & \text{jika menggunakan fallback Prioritas 3} \end{cases}$$
 5. **Pemuatan Atomik & Cepat**: Menggunakan `psycopg2.extras.execute_values` (`page_size=5000`) untuk `Dim_Waktu`, `Dim_Produk` (SCD Tipe 2), `Fact_Penjualan`, dan `Fact_Stok` dalam satu transaksi PostgreSQL dengan *rollback* otomatis jika gagal. Setelah ETL berhasil, *pipeline* otomatis memicu tahap segmentasi *K-Means* (Gambar 3.1).
 
 ---
