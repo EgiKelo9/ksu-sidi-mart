@@ -262,13 +262,18 @@ def load_to_data_warehouse(df: pd.DataFrame, file_metadata: Dict[str, Any]) -> D
             sale_records = []
             if not sale_df.empty:
                 no_urut_series = sale_df["NO_URUT"] if "NO_URUT" in sale_df.columns else pd.Series([0] * len(sale_df))
+                sell_price_series = (
+                    sale_df["HargaJualSatuan"]
+                    if "HargaJualSatuan" in sale_df.columns
+                    else sale_df["HARGA_NUM"]
+                )
                 for dt_val, kode_p, ref_val, no_urut, qty_out, h_jual, h_beli, tot_jual, laba, qty_end, is_void in zip(
                     sale_df["dt_parsed"],
                     sale_df["_kode_clean"],
                     sale_df["REF#"],
                     no_urut_series,
                     sale_df["KELUAR_NUM"],
-                    sale_df["HARGA_NUM"],
+                    sell_price_series,
                     sale_df["HargaBeliSatuan"],
                     sale_df["TotalHargaJual"],
                     sale_df["LabaKotor"],
@@ -369,6 +374,11 @@ def load_to_data_warehouse(df: pd.DataFrame, file_metadata: Dict[str, Any]) -> D
                 )
 
             # 6. Catat riwayat unggahan dokumen
+            bundle_normalized_count = (
+                int(df["AnomaliHargaBundel"].fillna(False).astype(bool).sum())
+                if "AnomaliHargaBundel" in df.columns
+                else 0
+            )
             cur.execute(
                 """
                 INSERT INTO "log_unggah_dokumen" (
@@ -384,12 +394,12 @@ def load_to_data_warehouse(df: pd.DataFrame, file_metadata: Dict[str, Any]) -> D
                     len(df),
                     cakupan_kategori,
                     "Tersimpan",
-                    f"Sale: {len(sale_records)}, Stok: {len(stok_records)}, Rekonsiliasi SALDO cocok: {reconciliation['matched']}/{reconciliation['total_saldo_rows']}",
+                    f"Sale: {len(sale_records)}, Stok: {len(stok_records)}, Normalisasi harga bundel: {bundle_normalized_count}, Rekonsiliasi SALDO cocok: {reconciliation['matched']}/{reconciliation['total_saldo_rows']}",
                 ),
             )
 
         conn.commit()
-        logger.info(f"Berhasil memuat {len(df)} baris ({len(sale_records)} penjualan, {len(stok_records)} stok) ke DW.")
+        logger.info(f"Berhasil memuat {len(df)} baris ({len(sale_records)} penjualan, {len(stok_records)} stok, {bundle_normalized_count} normalisasi bundel) ke DW.")
         return {
             "success": True,
             "is_duplicate": False,
@@ -398,6 +408,7 @@ def load_to_data_warehouse(df: pd.DataFrame, file_metadata: Dict[str, Any]) -> D
             "rows_extracted": int(len(df)),
             "sale_rows_loaded": int(len(sale_records)),
             "stock_rows_loaded": int(len(stok_records)),
+            "bundle_normalized_rows": bundle_normalized_count,
             "products_inserted": int(len(new_products)),
             "products_scd2_updated": int(len(scd_inserts)),
             "cakupan_kategori": cakupan_kategori,
