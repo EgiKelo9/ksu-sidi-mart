@@ -72,7 +72,7 @@ export function CategoryComparisonChart({
     : `Tren ${categories.length} Kategori Teratas (${data.length} Bulan)`;
 
   return (
-    <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col">
+    <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
         <div>
           <h2 className="text-lg leading-7 font-semibold text-[#0F172A]">{chartTitle}</h2>
@@ -91,7 +91,7 @@ export function CategoryComparisonChart({
         </div>
       ) : (
         <div className="flex flex-col xl:flex-row items-stretch gap-3 my-auto">
-          <div className="flex-1 min-w-0 h-[250px]">
+          <div className="w-full min-w-0 h-[250px] xl:w-auto xl:flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} margin={{ top: 12, right: 14, left: 4, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
